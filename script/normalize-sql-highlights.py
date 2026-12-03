@@ -26,5 +26,5 @@ for dialect in ('postgres', 'mysql', 'sqlite'):
                           '  (#not-match? @string "^(?i:true|false)$")\n'
                           '  (#not-match? @string "^[-+]?[0-9]+$")\n'
                           '  (#not-match? @string "^[-+]?[0-9]*[.][0-9]*$"))')
-    header = '; Generated from zippa-db-tree-sitter 0.1.1; adapted by script/normalize-sql-highlights.py. See ui::sql_highlight.\n'
+    header = '; Generated from zippa-db-tree-sitter 0.1.2; adapted by script/normalize-sql-highlights.py. See ui::sql_highlight.\n'
     (destination / f'{dialect}.scm').write_text(header + query)
