@@ -531,7 +531,7 @@ impl Session {
     /// table's tab and put the matching row's filter on it.
     fn on_table_navigate(
         &mut self,
-        _: &Entity<TableView>,
+        view: &Entity<TableView>,
         event: &TableViewEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -542,6 +542,21 @@ impl Session {
             }
             TableViewEvent::ViewStructure { object } => {
                 self.open_object(object, ObjectViewMode::Schema, window, cx);
+            }
+            TableViewEvent::Failed(message) => {
+                let panel = self
+                    .panels
+                    .iter()
+                    .find(|panel| {
+                        panel
+                            .read(cx)
+                            .table_view()
+                            .is_some_and(|table| &table == view)
+                    })
+                    .cloned();
+                if let Some(panel) = panel {
+                    self.toast_unless_in_front(&panel, message, window, cx);
+                }
             }
         }
     }

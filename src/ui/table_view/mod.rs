@@ -160,6 +160,9 @@ pub(crate) enum TableViewEvent {
     /// to open or bring forward — a table's data tab and its structure tab are
     /// different tabs.
     ViewStructure { object: DatabaseObject },
+    /// A read, write, or export failed, and the footer says so. The session
+    /// raises it as a toast only when the tab is not in front.
+    Failed(String),
 }
 
 impl EventEmitter<TableViewEvent> for TableView {}
@@ -684,7 +687,7 @@ impl TableView {
                         let message = crate::db::health::describe(&error);
                         this.error = Some(message.clone());
                         this.grid.update(cx, |grid, cx| grid.clear(cx));
-                        crate::ui::notify_error(window, cx, format!("Error: {message}"));
+                        cx.emit(TableViewEvent::Failed(message));
                     }
                     Err(_) => this.error = Some("loading the table was cancelled".into()),
                 }
@@ -987,7 +990,7 @@ impl TableView {
 
         cx.spawn(async move |this, cx| {
             let result = task.await;
-            this.update_in(cx, |this, window, cx| {
+            this.update_in(cx, |this, _window, cx| {
                 this.committing = false;
                 match result {
                     Ok(Ok(())) => {
@@ -1009,7 +1012,7 @@ impl TableView {
                         this.count_rows(false, cx);
                         let message = crate::db::health::describe(&error);
                         this.error = Some(message.clone());
-                        crate::ui::notify_error(window, cx, format!("Error: {message}"));
+                        cx.emit(TableViewEvent::Failed(message));
                     }
                     Err(_) => this.error = Some("the write was cancelled".into()),
                 }

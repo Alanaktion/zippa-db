@@ -14,7 +14,7 @@ use crate::db::{RowKey, runtime};
 use crate::ui::data_grid::Scope;
 use crate::ui::sql_file;
 
-use super::TableView;
+use super::{TableView, TableViewEvent};
 
 /// A whole-table export on its way to a file.
 pub(super) struct Exporting {
@@ -241,7 +241,7 @@ impl TableView {
             let written = cx
                 .background_spawn(sql_file::write(path.clone(), text))
                 .await;
-            this.update_in(cx, |this, window, cx| {
+            this.update_in(cx, |this, _window, cx| {
                 match written {
                     Ok(()) => {
                         this.error = None;
@@ -250,7 +250,7 @@ impl TableView {
                     Err(error) => {
                         let message = crate::db::health::describe(&error);
                         this.error = Some(message.clone());
-                        crate::ui::notify_error(window, cx, format!("Error: {message}"));
+                        cx.emit(TableViewEvent::Failed(message));
                     }
                 }
                 cx.notify();
@@ -261,10 +261,10 @@ impl TableView {
     }
 
     /// Put an export failure where the status line and the toasts can see it.
-    fn fail_export(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn fail_export(&mut self, message: String, _window: &mut Window, cx: &mut Context<Self>) {
         self.error = Some(message.clone());
         self.notice = None;
-        crate::ui::notify_error(window, cx, format!("Error: {message}"));
+        cx.emit(TableViewEvent::Failed(message));
         cx.notify();
     }
 }
