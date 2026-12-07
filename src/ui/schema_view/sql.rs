@@ -86,6 +86,9 @@ pub(crate) fn target(object: &DatabaseObject, engine: Engine) -> String {
 ///
 /// Not exhaustive — every engine has far more — but enough for the common
 /// case without standing up a searchable picker for a handful of choices.
+/// Anything else goes through the dropdown's Custom… entry, which swaps
+/// the cell to a text input; the generators below take the typed text
+/// verbatim.
 pub(crate) fn common_types(engine: Engine) -> &'static [&'static str] {
     match engine {
         Engine::Postgres => &[
@@ -122,6 +125,17 @@ pub(crate) fn common_types(engine: Engine) -> &'static [&'static str] {
         // SQLite is dynamically typed; these are its five storage classes.
         Engine::Sqlite => &["TEXT", "INTEGER", "REAL", "NUMERIC", "BLOB"],
     }
+}
+
+/// An empty type is legal on SQLite (a typeless column) but invalid DDL on
+/// Postgres and MySQL, where `column_clause` would otherwise omit it
+/// silently — so a column left typeless is an error there, never a quiet
+/// rewrite.
+fn require_type(engine: Engine, edit: &ColumnEdit) -> Result<(), String> {
+    if engine != Engine::Sqlite && edit.type_name.trim().is_empty() {
+        return Err(format!("{} needs a type", edit.name.trim()));
+    }
+    Ok(())
 }
 
 /// `name type [NOT NULL] [DEFAULT expr]`, the shape an `ADD COLUMN` and every
@@ -165,11 +179,13 @@ pub(crate) fn generate_alter_statements(
         if edit.name.trim().is_empty() {
             return Err("a column needs a name".to_string());
         }
+        require_type(engine, edit)?;
         statements.extend(modify_statements(engine, target, edit)?);
     }
 
     for edit in edits {
         if edit.is_new() && !edit.dropped && !edit.name.trim().is_empty() {
+            require_type(engine, edit)?;
             statements.push(format!(
                 "ALTER TABLE {target} ADD COLUMN {}",
                 column_clause(engine, edit)
@@ -353,6 +369,9 @@ pub(crate) fn generate_create_statements(
         .collect();
     if defined.is_empty() {
         return Err("a table needs at least one column".to_string());
+    }
+    for edit in &defined {
+        require_type(engine, edit)?;
     }
     // A table can only have one primary key, on every engine.
     let primary_key = new_table_primary_key(indexes)?;
@@ -797,6 +816,65 @@ mod tests {
             statements,
             ["ALTER TABLE items MODIFY COLUMN score bigint NOT NULL"]
         );
+    }
+
+    #[test]
+    fn an_unlisted_type_is_kept_verbatim() {
+        let mut retyped = kept(column("email", "text", true, None));
+        retyped.type_name = "citext".to_string();
+
+        let statements = generate_alter_statements(Engine::Postgres, "items", &[retyped])
+            .expect("should generate");
+        assert_eq!(
+            statements,
+            ["ALTER TABLE items ALTER COLUMN email TYPE citext USING email::citext"]
+        );
+
+        let mut retyped = kept(column("shape", "text", true, None));
+        retyped.type_name = "geometry".to_string();
+
+        let statements =
+            generate_alter_statements(Engine::MySql, "items", &[retyped]).expect("should generate");
+        assert_eq!(
+            statements,
+            ["ALTER TABLE items MODIFY COLUMN shape geometry"]
+        );
+    }
+
+    #[test]
+    fn an_empty_type_is_an_error_on_postgres_and_mysql_but_not_sqlite() {
+        let mut retyped = kept(column("email", "text", true, None));
+        retyped.type_name = "  ".to_string();
+
+        let error = generate_alter_statements(Engine::Postgres, "items", &[retyped])
+            .expect_err("an empty type is not valid DDL on Postgres");
+        assert!(error.contains("needs a type"), "error was: {error}");
+
+        let error =
+            generate_alter_statements(Engine::MySql, "items", &[added("extra", "", true, None)])
+                .expect_err("an empty type is not valid DDL on MySQL");
+        assert!(error.contains("needs a type"), "error was: {error}");
+
+        let error = generate_create_statements(
+            Engine::Postgres,
+            "items",
+            &[added("extra", "", true, None)],
+            &[],
+            &[],
+        )
+        .expect_err("an empty type is not valid DDL in CREATE TABLE either");
+        assert!(error.contains("needs a type"), "error was: {error}");
+
+        // SQLite allows a typeless column, so the same edit generates.
+        let statements = generate_create_statements(
+            Engine::Sqlite,
+            "items",
+            &[added("extra", "", true, None)],
+            &[],
+            &[],
+        )
+        .expect("a typeless column is legal on SQLite");
+        assert_eq!(statements, ["CREATE TABLE items (extra)"]);
     }
 
     #[test]

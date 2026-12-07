@@ -82,7 +82,12 @@ struct EditableColumn {
     /// `None` for a column added by hand.
     original: Option<ColumnDef>,
     name: Entity<InputState>,
-    type_name: String,
+    type_name: Entity<InputState>,
+    /// Whether the type cell is a free-text input rather than the dropdown
+    /// over `common_types`: set by the dropdown's Custom… entry, and true
+    /// from the start for a column loaded with a type the list does not
+    /// have.
+    custom_type: bool,
     nullable: bool,
     default: Entity<InputState>,
     /// Only ever set on a column that came from the server; a dropped new
@@ -96,7 +101,7 @@ impl EditableColumn {
         ColumnEdit {
             original: self.original.clone(),
             name: self.name.read(cx).value().trim().to_string(),
-            type_name: self.type_name.clone(),
+            type_name: self.type_name.read(cx).value().trim().to_string(),
             nullable: self.nullable,
             default: (!default.is_empty()).then_some(default),
             dropped: self.dropped,
@@ -671,10 +676,24 @@ impl SchemaView {
         cx.subscribe_in(&default, window, Self::on_field_event)
             .detach();
 
-        let type_name = original
+        let engine = self.connection.config.engine;
+        let type_value = original
             .as_ref()
             .map(|c| c.type_name.clone())
-            .unwrap_or_else(|| sql::common_types(self.connection.config.engine)[0].to_string());
+            .unwrap_or_else(|| sql::common_types(engine)[0].to_string());
+        // A column loaded with a type the list does not have starts in
+        // custom mode, so its type stays editable as typed.
+        let custom_type = original
+            .as_ref()
+            .is_some_and(|c| !sql::common_types(engine).contains(&c.type_name.as_str()));
+        let type_name = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Custom type")
+                .default_value(&type_value)
+        });
+        cx.subscribe_in(&type_name, window, Self::on_field_event)
+            .detach();
+
         let nullable = original.as_ref().map(|c| c.nullable).unwrap_or(true);
 
         EditableColumn {
@@ -682,6 +701,7 @@ impl SchemaView {
             original,
             name,
             type_name,
+            custom_type,
             nullable,
             default,
             dropped: false,
