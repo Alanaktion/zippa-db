@@ -613,6 +613,14 @@ impl TableView {
         }
     }
 
+    /// `reload` as the next step of work that has just finished (a write
+    /// that went stale, a page read again for its search), so the footer's
+    /// clock keeps counting from when that work began.
+    fn reload_chained(&mut self, cx: &mut Context<Self>) {
+        self.loading = true;
+        self.reload(cx);
+    }
+
     /// Rebuild the paging SQL and re-run it. Also the table half of the
     /// session's refresh action.
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
@@ -676,7 +684,7 @@ impl TableView {
                         });
                         this.apply_reveal(cx);
                         if !searched && !this.search.trim().is_empty() {
-                            this.reload(cx);
+                            this.reload_chained(cx);
                         } else {
                             this.update_count(keep, cx);
                         }
@@ -1003,7 +1011,7 @@ impl TableView {
                     Ok(Ok(())) => {
                         this.notice = Some(summary);
                         if stale {
-                            this.reload(cx);
+                            this.reload_chained(cx);
                         } else {
                             this.grid
                                 .update(cx, |grid, cx| grid.apply_staged(&written, cx));
