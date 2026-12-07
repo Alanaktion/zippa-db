@@ -39,7 +39,7 @@ fn captures(dialect: &str, source: &str) -> Vec<(String, String)> {
     let mut matches = cursor.matches(&query, tree.root_node(), source.as_bytes());
     let mut captures = Vec::new();
     while let Some(matched) = matches.next() {
-        for capture in matched.captures {
+        for capture in matched.captures() {
             captures.push((
                 query.capture_names()[capture.index as usize].to_owned(),
                 source[capture.node.byte_range()].to_owned(),
