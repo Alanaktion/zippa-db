@@ -112,3 +112,20 @@ fn a_staged_field_can_be_reverted_or_set_to_null_from_the_menu_actions(cx: &mut 
     grid.update(cx, |grid, cx| grid.reset_cell(0, 1, cx));
     assert!(grid.read_with(cx, |grid, cx| grid.staged(cx).is_empty()));
 }
+
+#[gpui_kit::test]
+fn closing_the_panel_keeps_it_closed_for_the_next_table(cx: &mut TestAppContext) {
+    let (_database, _handle, view) = table_view(cx);
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.toggle_row_panel_for_test(cx));
+    assert!(cx.update(|cx| crate::ui::layout::current(cx).row_panel_hidden));
+
+    // A table opened after it starts the way the last one was left.
+    let (_other, _handle, next) = table_view(cx);
+    cx.run_until_parked();
+    assert!(!next.read_with(cx, |view, _| view.row_panel_visible_for_test()));
+
+    // And opening it again is remembered the same way.
+    next.update(cx, |view, cx| view.toggle_row_panel_for_test(cx));
+    assert!(!cx.update(|cx| crate::ui::layout::current(cx).row_panel_hidden));
+}

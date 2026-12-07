@@ -324,6 +324,7 @@ pub fn password(id: &Uuid) -> Result<Option<String>> {
     #[cfg(test)]
     {
         let _ = id;
+        test_keychain()?;
         Ok(None)
     }
 }
@@ -380,6 +381,76 @@ impl SecretEdits {
         }
         Ok(())
     }
+}
+
+/// What the keychain holds for a saved connection, and what is missing.
+///
+/// A card click connects with what is found. An SSH secret the keychain could
+/// not be asked for at all (no Secret Service on a Linux desktop, say), or an
+/// SSH password it does not hold, is asked for instead. A database password
+/// is never asked for up front, found or not: the server may need none (trust
+/// auth), and when it does, its refusal is what asks.
+#[derive(Default)]
+pub struct SavedSecrets {
+    pub credentials: Credentials,
+    /// Why the keychain could not be read, when it could not.
+    pub unavailable: Option<String>,
+    /// The SSH password or passphrase must be asked for.
+    pub ask_ssh: bool,
+}
+
+impl SavedSecrets {
+    /// Whether anything must be asked for before connecting.
+    pub fn must_ask(&self) -> bool {
+        self.ask_ssh
+    }
+}
+
+/// Look up a saved connection's secrets, noting what has to be asked for.
+///
+/// Blocking: the keychain can prompt, so call it off the UI thread.
+pub fn saved_secrets(config: &ConnectionConfig) -> SavedSecrets {
+    let mut found = SavedSecrets::default();
+    if !config.engine.is_file_based() {
+        // Even with no keychain, the server may need no password (trust
+        // auth); its refusal is what asks, so nothing is asked up front.
+        match password(&config.id) {
+            Ok(password) => found.credentials.password = password,
+            Err(error) => found.unavailable = Some(crate::db::health::describe(&error)),
+        }
+    }
+    if config.ssh.enabled && config.ssh.auth != SshAuth::Agent {
+        match ssh_secret(&config.id) {
+            Ok(Some(secret)) => found.credentials.ssh = Some(secret),
+            // A key file may need no passphrase; a password always exists.
+            Ok(None) => found.ask_ssh = config.ssh.auth == SshAuth::Password,
+            Err(error) => {
+                found.unavailable = Some(crate::db::health::describe(&error));
+                found.ask_ssh = true;
+            }
+        }
+    }
+    found
+}
+
+/// Make the keychain read as unavailable on this thread, the way a Linux
+/// desktop with no Secret Service does, for a test of what asks instead.
+#[cfg(test)]
+pub fn set_keychain_unavailable_for_test(unavailable: bool) {
+    KEYCHAIN_UNAVAILABLE.with(|cell| cell.set(unavailable));
+}
+
+#[cfg(test)]
+thread_local! {
+    static KEYCHAIN_UNAVAILABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn test_keychain() -> Result<()> {
+    if KEYCHAIN_UNAVAILABLE.with(std::cell::Cell::get) {
+        anyhow::bail!("no OS credential store available: No default store has been set");
+    }
+    Ok(())
 }
 
 /// The secrets to open `config` with: what the user typed, or for a box left
@@ -501,6 +572,7 @@ pub fn ssh_secret(id: &Uuid) -> Result<Option<String>> {
     #[cfg(test)]
     {
         let _ = id;
+        test_keychain()?;
         Ok(None)
     }
 }

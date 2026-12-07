@@ -160,6 +160,9 @@ pub(crate) enum TableViewEvent {
     /// to open or bring forward — a table's data tab and its structure tab are
     /// different tabs.
     ViewStructure { object: DatabaseObject },
+    /// A read, write, or export failed, and the footer says so. The session
+    /// raises it as a toast only when the tab is not in front.
+    Failed(String),
 }
 
 impl EventEmitter<TableViewEvent> for TableView {}
@@ -196,6 +199,8 @@ pub struct TableView {
     /// those keep the count, since they do not change which rows match.
     keep_count: bool,
     loading: bool,
+    /// Counts a read or write in flight, for the footer's `Loading… 12 s`.
+    busy_clock: crate::ui::busy::ElapsedTicker,
     error: Option<String>,
     /// How a row of this table can be addressed by a write; `None` until the
     /// server has been asked.
@@ -334,7 +339,9 @@ impl TableView {
             object,
             grid,
             row_panel,
-            row_panel_visible: true,
+            // The last open/closed choice, app-wide, so closing the panel
+            // once is not undone by every table opened after it.
+            row_panel_visible: !crate::ui::layout::current(cx).row_panel_hidden,
             columns_pane: cx.new(|_| ResizableState::default()),
             limit_input,
             limit,
@@ -346,6 +353,7 @@ impl TableView {
             count_read: 0,
             keep_count: false,
             loading: false,
+            busy_clock: Default::default(),
             error: None,
             row_key: None,
             row_key_read: 0,
@@ -380,15 +388,20 @@ impl TableView {
         cx: &mut Context<Self>,
     ) {
         match event {
-            RowPanelEvent::CloseRequested => {
-                self.row_panel_visible = false;
-                cx.notify();
-            }
+            RowPanelEvent::CloseRequested => self.set_row_panel_visible(false, cx),
         }
     }
 
     fn on_toggle_row_panel(&mut self, _: &ToggleRowPanel, _: &mut Window, cx: &mut Context<Self>) {
-        self.row_panel_visible = !self.row_panel_visible;
+        self.set_row_panel_visible(!self.row_panel_visible, cx);
+    }
+
+    /// Show or hide the row panel, and remember the choice for the next table
+    /// tab and the next launch (the workspace folds the layout into its saved
+    /// state).
+    pub(super) fn set_row_panel_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        self.row_panel_visible = visible;
+        crate::ui::layout::update(cx, |layout| layout.row_panel_hidden = !visible);
         cx.notify();
     }
 
@@ -439,6 +452,7 @@ impl TableView {
     /// the table's own definition does.
     fn load_row_key(&mut self, cx: &mut Context<Self>) {
         self.loading = true;
+        self.busy_clock.start();
         self.row_key_read += 1;
         let read = self.row_key_read;
         cx.notify();
@@ -599,9 +613,22 @@ impl TableView {
         }
     }
 
+    /// `reload` as the next step of work that has just finished (a write
+    /// that went stale, a page read again for its search), so the footer's
+    /// clock keeps counting from when that work began.
+    fn reload_chained(&mut self, cx: &mut Context<Self>) {
+        self.loading = true;
+        self.reload(cx);
+    }
+
     /// Rebuild the paging SQL and re-run it. Also the table half of the
     /// session's refresh action.
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
+        // A reload chained onto work still in flight (the row-key read, a
+        // commit) keeps counting from when that work began.
+        if !self.loading && !self.committing {
+            self.busy_clock.start();
+        }
         self.loading = true;
         self.error = None;
         self.notice = None;
@@ -657,7 +684,7 @@ impl TableView {
                         });
                         this.apply_reveal(cx);
                         if !searched && !this.search.trim().is_empty() {
-                            this.reload(cx);
+                            this.reload_chained(cx);
                         } else {
                             this.update_count(keep, cx);
                         }
@@ -674,7 +701,7 @@ impl TableView {
                         let message = crate::db::health::describe(&error);
                         this.error = Some(message.clone());
                         this.grid.update(cx, |grid, cx| grid.clear(cx));
-                        crate::ui::notify_error(window, cx, format!("Error: {message}"));
+                        cx.emit(TableViewEvent::Failed(message));
                     }
                     Err(_) => this.error = Some("loading the table was cancelled".into()),
                 }
@@ -954,6 +981,7 @@ impl TableView {
         } = write;
 
         self.committing = true;
+        self.busy_clock.start();
         self.error = None;
         self.notice = None;
         cx.notify();
@@ -977,13 +1005,13 @@ impl TableView {
 
         cx.spawn(async move |this, cx| {
             let result = task.await;
-            this.update_in(cx, |this, window, cx| {
+            this.update_in(cx, |this, _window, cx| {
                 this.committing = false;
                 match result {
                     Ok(Ok(())) => {
                         this.notice = Some(summary);
                         if stale {
-                            this.reload(cx);
+                            this.reload_chained(cx);
                         } else {
                             this.grid
                                 .update(cx, |grid, cx| grid.apply_staged(&written, cx));
@@ -999,7 +1027,7 @@ impl TableView {
                         this.count_rows(false, cx);
                         let message = crate::db::health::describe(&error);
                         this.error = Some(message.clone());
-                        crate::ui::notify_error(window, cx, format!("Error: {message}"));
+                        cx.emit(TableViewEvent::Failed(message));
                     }
                     Err(_) => this.error = Some("the write was cancelled".into()),
                 }
@@ -1595,6 +1623,8 @@ impl Focusable for TableView {
 
 impl Render for TableView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.error.is_none() && (self.loading || self.committing);
+        let elapsed = self.busy_clock.track(busy, cx);
         v_flex()
             .size_full()
             .key_context("TableView")
@@ -1629,7 +1659,7 @@ impl Render for TableView {
             .when(self.confirming.is_some(), |this| {
                 this.child(self.render_confirm(cx))
             })
-            .child(self.render_footer(cx))
+            .child(self.render_footer(elapsed, cx))
     }
 }
 

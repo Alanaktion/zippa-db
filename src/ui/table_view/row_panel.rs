@@ -351,6 +351,9 @@ impl RowPanel {
                         h_flex()
                             .id(("row-panel-label", col_ix))
                             .min_w_0()
+                            // Inset as far as the input's own text below it,
+                            // so the label and its value line up.
+                            .pl_2()
                             .gap_0p5()
                             .text_size(px(10.))
                             .line_height(px(12.))

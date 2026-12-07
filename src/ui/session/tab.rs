@@ -6,7 +6,8 @@ use gpui_kit::Entity;
 
 use crate::db::query::QueryResult;
 use crate::db::result_label::ResultLabel;
-use crate::db::{Engine, PinnedConnection, ScriptRun};
+use crate::db::{Engine, PinnedConnection, ScriptProgress, ScriptRun};
+use crate::ui::busy::ElapsedTicker;
 use crate::ui::data_grid::DataGrid;
 use crate::ui::plan_view::PlanView;
 use crate::ui::query_editor::QueryEditor;
@@ -109,6 +110,10 @@ pub(crate) enum TabContent {
         chart: ChartConfig,
         /// The `LIMIT` a lone `SELECT` from this tab goes out with.
         limit: QueryLimit,
+        /// Counts the run in flight, for the status bar's `Running… 12 s`.
+        clock: ElapsedTicker,
+        /// How far the script in flight has got, when the run is a script.
+        progress: Option<ScriptProgress>,
     },
     Table {
         view: Entity<TableView>,

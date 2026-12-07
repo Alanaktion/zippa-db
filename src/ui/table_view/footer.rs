@@ -9,7 +9,7 @@ use gpui_kit::component::{ActiveTheme, Disableable, IconName, Sizable, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, div, px};
 
-use crate::ui::busy::busy_label;
+use crate::ui::busy::{busy_label, with_elapsed};
 
 use crate::db::result_label::grouped;
 
@@ -66,7 +66,11 @@ impl TableView {
             )
     }
 
-    pub(super) fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_footer(
+        &self,
+        elapsed: Option<std::time::Duration>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         // Kept beside whatever the status says — staged changes, a notice —
         // so where the page is in the table is never lost. Left out while
         // the first page is still on its way, when there is no position yet.
@@ -85,8 +89,14 @@ impl TableView {
         let busy = self.error.is_none() && (self.loading || self.committing || self.is_exporting());
         let message = match (&self.error, self.loading, self.committing) {
             (Some(error), _, _) => (format!("Error: {error}"), cx.theme().danger),
-            (None, _, true) => ("Writing…".to_string(), cx.theme().muted_foreground),
-            (None, true, _) => ("Loading…".to_string(), cx.theme().muted_foreground),
+            (None, _, true) => (
+                with_elapsed("Writing…", elapsed),
+                cx.theme().muted_foreground,
+            ),
+            (None, true, _) => (
+                with_elapsed("Loading…", elapsed),
+                cx.theme().muted_foreground,
+            ),
             (None, false, false) if let Some(exporting) = &self.exporting => {
                 (exporting_label(exporting.rows), cx.theme().muted_foreground)
             }

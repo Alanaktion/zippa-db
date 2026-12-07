@@ -20,6 +20,7 @@
 //! names the statements that cannot live inside a transaction at all.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
@@ -211,8 +212,30 @@ pub enum Step {
 /// while paused rolls its transaction back through [`ScriptRun::close`], on
 /// the database runtime; one dropped mid-statement closes the connection,
 /// which rolls back whatever it had open.
+/// How far a script has got, shared with the tab showing it: the statement
+/// running now (counted from 1) and how many there are. Both stay 0 until
+/// the first statement starts.
+#[derive(Clone, Default)]
+pub struct ScriptProgress(Arc<(AtomicUsize, AtomicUsize)>);
+
+impl ScriptProgress {
+    /// `(statement, total)`, or `None` before the first statement has started.
+    pub fn get(&self) -> Option<(usize, usize)> {
+        let at = self.0.0.load(Ordering::Relaxed);
+        let total = self.0.1.load(Ordering::Relaxed);
+        (at > 0).then_some((at, total))
+    }
+
+    fn set(&self, at: usize, total: usize) {
+        self.0.1.store(total, Ordering::Relaxed);
+        self.0.0.store(at, Ordering::Relaxed);
+    }
+}
+
 pub struct ScriptRun {
     connection: Arc<Connection>,
+    /// Where the run is, for the tab's status bar.
+    progress: ScriptProgress,
     /// `None` once the run is over and the connection has been let go.
     session: Option<PinGuard>,
     /// The tab already had a transaction open, so the script's own is a
@@ -244,18 +267,41 @@ pub struct ScriptRun {
 }
 
 impl ScriptRun {
-    /// Start running every statement in `sql` on a tab's pinned connection.
-    ///
-    /// A read-only connection refuses the script before anything runs, naming
-    /// the first statement that writes. `variables` are substituted into each
-    /// statement up front, so a missing value refuses the run before anything
-    /// executes.
+    /// [`ScriptRun::start_with_progress`] with no one following along: the
+    /// tests' shorthand.
+    #[cfg(test)]
     pub async fn start(
         pinned: PinnedConnection,
         sql: &str,
         variables: &[Variable],
         mode: ScriptMode,
         on_failure: OnFailure,
+    ) -> Result<Step> {
+        Self::start_with_progress(
+            pinned,
+            sql,
+            variables,
+            mode,
+            on_failure,
+            ScriptProgress::default(),
+        )
+        .await
+    }
+
+    /// Start running every statement in `sql` on a tab's pinned connection,
+    /// reporting each statement it starts to `progress`.
+    ///
+    /// A read-only connection refuses the script before anything runs, naming
+    /// the first statement that writes. `variables` are substituted into each
+    /// statement up front, so a missing value refuses the run before anything
+    /// executes.
+    pub async fn start_with_progress(
+        pinned: PinnedConnection,
+        sql: &str,
+        variables: &[Variable],
+        mode: ScriptMode,
+        on_failure: OnFailure,
+        progress: ScriptProgress,
     ) -> Result<Step> {
         let connection = pinned.connection().clone();
         let statements = statement::split(sql, connection.config.engine);
@@ -328,6 +374,7 @@ impl ScriptRun {
 
         let run = ScriptRun {
             connection,
+            progress,
             session: Some(session),
             nested,
             joined,
@@ -423,6 +470,7 @@ impl ScriptRun {
         while self.next < self.statements.len() {
             let index = self.next;
             self.next += 1;
+            self.progress.set(index + 1, self.statements.len());
 
             match self.run_one(index).await? {
                 Ok(result) => {

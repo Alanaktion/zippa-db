@@ -405,6 +405,17 @@ impl Session {
         }
     }
 
+    /// Whether the active tab's run clock still has a repaint scheduled.
+    #[cfg(test)]
+    pub(crate) fn active_clock_ticking_for_test(&self, cx: &App) -> bool {
+        self.active_panel_for_test().is_some_and(|panel| {
+            matches!(
+                &panel.read(cx).content,
+                super::tab::TabContent::Query { clock, .. } if clock.is_ticking()
+            )
+        })
+    }
+
     /// Put the active tab into its running state, the way a query in flight
     /// does. Under test a query finishes before anything can be cancelled, so
     /// this is what the cancel path is driven with.

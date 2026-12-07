@@ -23,6 +23,7 @@ pub mod process_list;
 pub mod query_digest;
 pub mod query_editor;
 pub mod quick_switcher;
+pub mod safety;
 pub mod schema_search;
 pub mod schema_view;
 pub mod server_variables;
@@ -62,9 +63,24 @@ pub use engine::{EngineLogos, engine_color, engine_icon};
 /// `WindowExt::push_notification` panics on that rather than no-op, so this
 /// checks first.
 pub fn notify_error(window: &mut Window, cx: &mut App, message: impl Into<SharedString>) {
+    let message = message.into();
+    #[cfg(test)]
+    RAISED_ERRORS.with(|raised| raised.borrow_mut().push(message.to_string()));
     if window.root::<Root>().flatten().is_some() {
-        window.push_notification(Notification::error(message.into()), cx);
+        window.push_notification(Notification::error(message), cx);
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static RAISED_ERRORS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The error toasts raised on this thread since the last call, for a test
+/// of when a failure is raised as a toast and when it is only shown in place.
+#[cfg(test)]
+pub fn take_raised_errors_for_test() -> Vec<String> {
+    RAISED_ERRORS.with(|raised| std::mem::take(&mut *raised.borrow_mut()))
 }
 
 /// The same, for something that went right — a copy, for one, which has no

@@ -12,7 +12,8 @@ use gpui_kit::{App, ClickEvent, Context, Entity, Window};
 use crate::db::error_location;
 use crate::db::{
     Blocker, Decision, Explained, OnFailure, PinnedConnection, ScriptFailure, ScriptMode,
-    ScriptOutcome, ScriptRun, Step, params, runtime, statement, transaction_blocker,
+    ScriptOutcome, ScriptProgress, ScriptRun, Step, params, runtime, statement,
+    transaction_blocker,
 };
 use crate::settings::Settings;
 
@@ -330,8 +331,13 @@ impl Session {
             return;
         };
         let variables = editor.read(cx).variables();
+        let progress = ScriptProgress::default();
+        panel.update(cx, |panel, _| {
+            panel.set_script_progress(Some(progress.clone()))
+        });
         let task = runtime::spawn(async move {
-            ScriptRun::start(pinned, &sql, &variables, mode, on_failure).await
+            ScriptRun::start_with_progress(pinned, &sql, &variables, mode, on_failure, progress)
+                .await
         });
         self.follow_script(panel, task, writes, cx);
     }
@@ -556,7 +562,7 @@ impl Session {
             cx.notify();
         });
         grid.update(cx, |grid, cx| grid.clear(cx));
-        crate::ui::notify_error(window, cx, format!("Error: {message}"));
+        self.toast_unless_in_front(panel, &message, window, cx);
     }
 
     /// Ask before running a write, on a connection that confirms them.
@@ -694,9 +700,10 @@ impl Session {
                 };
 
                 editor.update(cx, |editor, cx| editor.set_running(false, cx));
-                panel.update(cx, |panel, cx| {
+                let failed = panel.update(cx, |panel, cx| {
                     panel.set_running(None);
 
+                    let mut failed = None;
                     match result {
                         Ok(Ok(results)) => panel.show_results(results, cx),
                         Ok(Err(error)) => {
@@ -704,7 +711,7 @@ impl Session {
                             panel.set_status(Status::Error(message.clone()));
                             panel.show_pane_error(message.clone());
                             grid.update(cx, |grid, cx| grid.clear(cx));
-                            crate::ui::notify_error(window, cx, format!("Error: {message}"));
+                            failed = Some(message.clone());
                             let (sql, variables, typed) = &sent;
                             let offset = error_location::spot(&error).and_then(|spot| {
                                 let rewrite = params::rewrite(sql, variables, engine).ok()?;
@@ -720,7 +727,11 @@ impl Session {
                         Err(_) => panel.note_cancelled(),
                     }
                     cx.notify();
+                    failed
                 });
+                if let Some(message) = failed {
+                    this.toast_unless_in_front(&panel, &message, window, cx);
+                }
             })
             .ok();
         })
@@ -847,7 +858,7 @@ impl Session {
                         cx.notify();
                     });
                     grid.update(cx, |grid, cx| grid.clear(cx));
-                    crate::ui::notify_error(window, cx, format!("Error: {message}"));
+                    self.toast_unless_in_front(panel, &message, window, cx);
                     return;
                 }
             };
@@ -871,16 +882,17 @@ impl Session {
         let weak = panel.downgrade();
         cx.spawn(async move |this, cx| {
             let result = task.await;
-            this.update_in(cx, |_this, window, cx| {
+            this.update_in(cx, |this, window, cx| {
                 // The tab may have been closed while the plan was read.
                 let Some(panel) = weak.upgrade() else {
                     return;
                 };
 
                 editor.update(cx, |editor, cx| editor.set_running(false, cx));
-                panel.update(cx, |panel, cx| {
+                let failed = panel.update(cx, |panel, cx| {
                     panel.set_running(None);
 
+                    let mut failed = None;
                     match result {
                         Ok(Ok(Explained::Plan(plan))) => panel.set_plan(plan, cx),
                         Ok(Ok(Explained::Rows(result))) => {
@@ -894,14 +906,18 @@ impl Session {
                             panel.set_status(Status::Error(message.clone()));
                             panel.show_pane_error(message.clone());
                             grid.update(cx, |grid, cx| grid.clear(cx));
-                            crate::ui::notify_error(window, cx, format!("Error: {message}"));
+                            failed = Some(message);
                         }
                         // The sender is dropped when the read is given up on,
                         // which is what cancelling does.
                         Err(_) => panel.note_cancelled(),
                     }
                     cx.notify();
+                    failed
                 });
+                if let Some(message) = failed {
+                    this.toast_unless_in_front(&panel, &message, window, cx);
+                }
             })
             .ok();
         })

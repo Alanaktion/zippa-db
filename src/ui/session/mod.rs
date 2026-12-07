@@ -118,6 +118,10 @@ pub struct Session {
     /// The panel the user is in — with a split open, several panels are
     /// displayed at once, so "active" means where focus last was.
     active: Option<WeakEntity<SessionPanel>>,
+    /// Whether this session is the workspace tab being shown. Kept by the
+    /// workspace as it draws; a failure in a tab that is not in front is
+    /// the only kind still raised as a toast.
+    in_front: bool,
     /// Numbers the untitled tabs, so closing one does not reuse its name.
     opened: usize,
     /// The tab the last `propose_query` went to, with the proposal it holds,
@@ -251,6 +255,7 @@ impl Session {
             dock,
             panels: Vec::new(),
             active: None,
+            in_front: true,
             opened: 0,
             last_agent_proposal: None,
             columns: layout::tracked(Split::Sidebar, cx),
@@ -354,6 +359,41 @@ impl Session {
         self.active.as_ref()?.upgrade()
     }
 
+    /// Whether the workspace last drew this session as its shown tab.
+    pub(crate) fn is_in_front_tab(&self) -> bool {
+        self.in_front
+    }
+
+    /// Tell the session whether its workspace tab is the one being shown.
+    pub(crate) fn set_in_front(&mut self, in_front: bool) {
+        self.in_front = in_front;
+    }
+
+    /// Whether `panel` is the tab the user is looking at: the active tab of
+    /// the session in front.
+    fn is_in_front(&self, panel: &Entity<SessionPanel>) -> bool {
+        self.in_front && self.active_panel().as_ref() == Some(panel)
+    }
+
+    /// Raise `message` as a toast only when `panel` is not in front: a tab
+    /// in front already shows its failure in place (the result pane, or the
+    /// status bar), and a toast over the tab strip would only say it twice.
+    /// A tab in the background has nowhere visible to say it, so the toast
+    /// names the tab.
+    pub(super) fn toast_unless_in_front(
+        &self,
+        panel: &Entity<SessionPanel>,
+        message: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if self.is_in_front(panel) {
+            return;
+        }
+        let title = panel.read(cx).title();
+        crate::ui::notify_error(window, cx, format!("Error in {title}: {message}"));
+    }
+
     /// `active` moves here, and only here.
     fn touch(&mut self, panel: &Entity<SessionPanel>, cx: &mut Context<Self>) {
         self.active = Some(panel.downgrade());
@@ -447,6 +487,9 @@ impl Session {
             SessionPanelEvent::Focused => self.touch(panel, cx),
             SessionPanelEvent::Removed => self.forget(panel, window, cx),
             SessionPanelEvent::CloseRequested => self.close_tab(panel, window, cx),
+            SessionPanelEvent::Failed(message) => {
+                self.toast_unless_in_front(panel, message, window, cx)
+            }
             SessionPanelEvent::CloseScopeRequested(scope) => {
                 self.close_scope(panel, *scope, window, cx)
             }

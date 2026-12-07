@@ -37,7 +37,10 @@ use crate::ui::table_view::{
 use crate::ui::user_management::CloseUserDialog;
 use crate::ui::value_dialog::{CloseValue, SaveValue};
 use crate::ui::variables_dialog::CloseVariablesDialog;
-use crate::ui::welcome::{EditorClose, EditorConnect};
+use crate::ui::welcome::{
+    CancelConnect, ConnectHighlighted, EditHighlighted, EditorClose, EditorConnect, PromptCancel,
+    SelectNextConnection, SelectPreviousConnection,
+};
 
 /// A binding whose `secondary-` is the modifier of the OS the app runs on.
 ///
@@ -335,6 +338,27 @@ pub fn bind(cx: &mut App) {
         // The launcher has no query tab to open a SQL file into, so its open
         // key opens a SQLite database instead.
         key(cx, "secondary-o", OpenSqliteFile, Some("Welcome")),
+        // The launcher's search box moves a highlight through the cards it
+        // leaves, the way the quick switcher does: the arrows move it while
+        // the caret stays in the box, Enter connects, Cmd+Enter edits. Bound
+        // under the box's own context, which is deeper than the input's, so
+        // they win over its caret moves.
+        key(cx, "up", SelectPreviousConnection, Some("Welcome > Input")),
+        key(cx, "down", SelectNextConnection, Some("Welcome > Input")),
+        key(cx, "enter", ConnectHighlighted, Some("Welcome > Input")),
+        key(
+            cx,
+            "secondary-enter",
+            EditHighlighted,
+            Some("Welcome > Input"),
+        ),
+        // Escape stops a connection attempt in progress (and otherwise does
+        // what it always did).
+        key(cx, "escape", CancelConnect, Some("Welcome")),
+        key(cx, "escape", CancelConnect, Some("Welcome > Input")),
+        // The password prompt: Escape gives up, as the dialog's own does.
+        key(cx, "escape", PromptCancel, Some("PasswordPrompt")),
+        key(cx, "escape", PromptCancel, Some("PasswordPrompt > Input")),
         key(cx, "secondary-shift-w", CloseConnection, Some("Workspace")),
         key(cx, "secondary-shift-]", NextConnection, Some("Workspace")),
         key(
