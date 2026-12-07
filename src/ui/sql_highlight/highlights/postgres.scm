@@ -34,8 +34,12 @@
 
 ((literal) @string
   (#not-match? @string "^(?i:true|false)$")
+  (#not-match? @string "^(?i:null)$")
   (#not-match? @string "^[-+]?[0-9]+$")
-  (#not-match? @string "^[-+]?[0-9]*[.][0-9]*$"))
+  (#not-match? @string "^[-+]?[0-9]*[.][0-9]*$")
+  (#not-match? @string "^[-+]?([0-9]+([.][0-9]*)?|[.][0-9]+)[eE][-+]?[0-9]+$")
+  (#not-match? @string "^[-+]?0[xX][0-9a-fA-F]+$")
+  (#not-match? @string "^[-+]?[0-9][0-9_]*_[0-9_]*$"))
 
 (comment) @comment @spell
 
@@ -46,6 +50,15 @@
 
 ((literal) @number
   (#match? @number "^[-+]?[0-9]*[.][0-9]*$"))
+
+((literal) @number
+  (#match? @number "^[-+]?([0-9]+([.][0-9]*)?|[.][0-9]+)[eE][-+]?[0-9]+$"))
+
+((literal) @number
+  (#match? @number "^[-+]?0[xX][0-9a-fA-F]+$"))
+
+((literal) @number
+  (#match? @number "^[-+]?[0-9][0-9_]*_[0-9_]*$"))
 
 (parameter) @variable
 

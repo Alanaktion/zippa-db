@@ -54,13 +54,19 @@ fn dialect_literal_and_conditional_captures() {
     for dialect in ["postgres", "mysql", "sqlite"] {
         let captures = captures(
             dialect,
-            "SELECT 42, 3.14, -7, +8, 'hello', 'true', 'false', TRUE, FALSE, true, false, CASE WHEN TRUE THEN 1 ELSE 0 END;",
+            "SELECT 42, 3.14, -7, +8, 1e5, 1.5e-3, 0x1F, 1_000, NULL, null, 'hello', 'true', 'false', TRUE, FALSE, true, false, CASE WHEN TRUE THEN 1 ELSE 0 END;",
         );
         for (name, text) in [
             ("number", "42"),
             ("number", "3.14"),
             ("number", "-7"),
             ("number", "+8"),
+            ("number", "1e5"),
+            ("number", "1.5e-3"),
+            ("number", "0x1F"),
+            ("number", "1_000"),
+            ("type.builtin", "NULL"),
+            ("type.builtin", "null"),
             ("string", "'hello'"),
             ("string", "'true'"),
             ("string", "'false'"),
@@ -90,6 +96,16 @@ fn dialect_literal_and_conditional_captures() {
             assert!(
                 !(name == "string" && text.parse::<f64>().is_ok()),
                 "{dialect}: unquoted number {text} captured as string"
+            );
+            // Hex and underscore-separated numbers do not parse as f64, and
+            // NULL is not a number at all, so assert them explicitly.
+            assert!(
+                !(name == "string"
+                    && matches!(
+                        text.to_ascii_lowercase().as_str(),
+                        "null" | "0x1f" | "1_000"
+                    )),
+                "{dialect}: {text} captured as string"
             );
         }
     }
