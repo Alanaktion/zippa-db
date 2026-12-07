@@ -80,16 +80,19 @@ fn the_picker_still_offers_gpui_kits_own_themes_alongside_zippas(cx: &mut TestAp
 fn the_settings_window_is_opened_once(cx: &mut TestAppContext) {
     cx.update(init_ui);
 
-    let opened = cx.update(|cx| {
+    // A second press while the window is still opening (GPUI opens one
+    // asynchronously) must not open another.
+    cx.update(|cx| {
         settings_window::open(cx);
-        cx.windows().len()
+        settings_window::open(cx);
     });
-    assert_eq!(opened, 1, "the settings window did not open");
+    cx.run_until_parked();
+    let opened = cx.update(|cx| cx.windows().len());
+    assert_eq!(opened, 1, "the settings window did not open exactly once");
 
-    let reopened = cx.update(|cx| {
-        settings_window::open(cx);
-        cx.windows().len()
-    });
+    cx.update(settings_window::open);
+    cx.run_until_parked();
+    let reopened = cx.update(|cx| cx.windows().len());
     assert_eq!(
         reopened, 1,
         "opening the settings again should raise the window already open"
@@ -100,6 +103,7 @@ fn the_settings_window_is_opened_once(cx: &mut TestAppContext) {
 fn the_settings_window_shows_its_pages(cx: &mut TestAppContext) {
     cx.update(init_ui);
     cx.update(settings_window::open);
+    cx.run_until_parked();
 
     let handle = cx
         .update(|cx| cx.windows().first().copied())

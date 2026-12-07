@@ -39,8 +39,9 @@ const WINDOW_SIZE: (f32, f32) = (860., 620.);
 const THEME_FONT: &str = "";
 
 /// The open settings window, so a second `Cmd+,` raises it instead of opening
-/// a second copy.
-struct OpenWindow(WindowHandle<Root>);
+/// a second copy. `None` while the window is still opening (GPUI opens a
+/// window asynchronously), so a second press in that gap opens nothing.
+struct OpenWindow(Option<WindowHandle<Root>>);
 
 impl Global for OpenWindow {}
 
@@ -51,15 +52,20 @@ pub fn init(cx: &mut App) {
 
 /// Show the settings window, raising the one already open.
 pub fn open(cx: &mut App) {
-    if let Some(OpenWindow(handle)) = cx.try_global::<OpenWindow>() {
-        let handle = *handle;
-        // Updating a closed window fails, which is how a stale handle is found.
-        if handle
-            .update(cx, |_, window, _| window.activate_window())
-            .is_ok()
-        {
-            return;
+    match cx.try_global::<OpenWindow>() {
+        Some(OpenWindow(None)) => return,
+        Some(OpenWindow(Some(handle))) => {
+            let handle = *handle;
+            // Updating a closed window fails, which is how a stale handle is
+            // found.
+            if handle
+                .update(cx, |_, window, _| window.activate_window())
+                .is_ok()
+            {
+                return;
+            }
         }
+        None => {}
     }
 
     let bounds = Bounds::centered(None, size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)), cx);
@@ -83,10 +89,18 @@ pub fn open(cx: &mut App) {
         cx.new(|cx| Root::new(view, window, cx))
     });
 
-    match opened {
-        Ok(handle) => cx.set_global(OpenWindow(handle)),
-        Err(error) => eprintln!("could not open the settings window: {error:#}"),
-    }
+    cx.set_global(OpenWindow(None));
+    cx.spawn(async move |cx| {
+        let opened = opened.await;
+        cx.update(|cx| match opened {
+            Ok(handle) => cx.set_global(OpenWindow(Some(handle))),
+            Err(error) => {
+                cx.remove_global::<OpenWindow>();
+                eprintln!("could not open the settings window: {error:#}");
+            }
+        });
+    })
+    .detach();
 }
 
 pub struct SettingsView {

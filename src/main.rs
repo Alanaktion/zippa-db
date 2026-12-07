@@ -19,8 +19,8 @@ use std::borrow::Cow;
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, AssetSource, Bounds, Result, SharedString, TitlebarOptions, WindowBounds, WindowOptions,
-    px, size,
+    AnyWindowHandle, App, AssetSource, Bounds, Entity, Result, SharedString, TitlebarOptions,
+    WindowBounds, WindowOptions, px, size,
 };
 
 use crate::app::Workspace;
@@ -152,9 +152,9 @@ fn main() {
 
             // The kit wraps the content in its own `Root`, which hosts
             // dialogs, sheets, and notifications; the builder just returns
-            // the workspace.
-            #[allow(clippy::expect_used, reason = "the message states the invariant")]
-            let (window, workspace) = gpui_kit::open_window(options, cx, |window, cx| {
+            // the workspace. The window opens asynchronously, so the rest of
+            // start-up (`started`) waits for it.
+            let opening = gpui_kit::open_window(options, cx, |window, cx| {
                 let workspace = cx.new(|cx| Workspace::new(state, window, cx));
 
                 // The last save before the process ends: a checkpoint on every
@@ -173,32 +173,41 @@ fn main() {
                 .detach();
 
                 workspace
+            });
+
+            cx.spawn(async move |cx| {
+                #[allow(clippy::expect_used, reason = "the message states the invariant")]
+                let (window, workspace) = opening.await.expect("failed to open window");
+                cx.update(|cx| started(window, workspace, cx));
             })
-            .expect("failed to open window");
-
-            // `zippa-db path/to.db`, which is also what the OS's "Open with"
-            // runs: the file opens in the connection editor, ready to connect.
-            if let Some(path) = std::env::args_os()
-                .nth(1)
-                .map(std::path::PathBuf::from)
-                .filter(|path| path.is_file())
-            {
-                window
-                    .update(cx, |_, window, cx| {
-                        workspace.update(cx, |workspace, cx| {
-                            workspace.open_sqlite_path(path, window, cx)
-                        })
-                    })
-                    .ok();
-            }
-
-            // The crash dialog needs the root layer above to exist.
-            window
-                .update(cx, |_, window, cx| Workspace::report_crash(window, cx))
-                .ok();
-
-            cx.activate(true);
+            .detach();
         });
+}
+
+/// What start-up does once the main window is open.
+fn started(window: AnyWindowHandle, workspace: Entity<Workspace>, cx: &mut App) {
+    // `zippa-db path/to.db`, which is also what the OS's "Open with"
+    // runs: the file opens in the connection editor, ready to connect.
+    if let Some(path) = std::env::args_os()
+        .nth(1)
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_file())
+    {
+        window
+            .update(cx, |_, window, cx| {
+                workspace.update(cx, |workspace, cx| {
+                    workspace.open_sqlite_path(path, window, cx)
+                })
+            })
+            .ok();
+    }
+
+    // The crash dialog needs the root layer above to exist.
+    window
+        .update(cx, |_, window, cx| Workspace::report_crash(window, cx))
+        .ok();
+
+    cx.activate(true);
 }
 
 #[cfg(test)]
