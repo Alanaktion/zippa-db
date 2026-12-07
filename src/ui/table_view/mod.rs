@@ -616,8 +616,12 @@ impl TableView {
     /// Rebuild the paging SQL and re-run it. Also the table half of the
     /// session's refresh action.
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
+        // A reload chained onto work still in flight (the row-key read, a
+        // commit) keeps counting from when that work began.
+        if !self.loading && !self.committing {
+            self.busy_clock.start();
+        }
         self.loading = true;
-        self.busy_clock.start();
         self.error = None;
         self.notice = None;
         self.grid.update(cx, |grid, cx| grid.set_loading(true, cx));
