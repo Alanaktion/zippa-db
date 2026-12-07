@@ -377,12 +377,29 @@ impl Workspace {
         welcome
     }
 
+    /// Tell each session whether it is the one shown, so a failure in a
+    /// session behind another tab still raises a toast. Only a change is
+    /// written, and nothing here asks for another frame.
+    fn sync_front(&self, cx: &mut App) {
+        for (index, tab) in self.tabs.iter().enumerate() {
+            if let TabContent::Session(session) = tab {
+                let in_front = index == self.active;
+                if session.read(cx).is_in_front_tab() != in_front {
+                    session.update(cx, |session, _| session.set_in_front(in_front));
+                }
+            }
+        }
+    }
+
     fn activate_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if index >= self.tabs.len() || index == self.active {
             return;
         }
 
         self.active = index;
+        // Now, not at the next draw, so a failure landing in between is
+        // judged against the tab actually shown.
+        self.sync_front(cx);
         self.focus_active(window, cx);
         self.save_state(cx);
         cx.notify();
@@ -1292,17 +1309,8 @@ impl Render for Workspace {
         // above this tree.
         self.take_value_dialog(window, cx);
 
-        // Each session hears whether it is the one shown, so a failure in a
-        // session behind another tab still raises a toast. Only a change is
-        // written, and nothing here asks for another frame.
-        for (index, tab) in self.tabs.iter().enumerate() {
-            if let TabContent::Session(session) = tab {
-                let in_front = index == self.active;
-                if session.read(cx).is_in_front_tab() != in_front {
-                    session.update(cx, |session, _| session.set_in_front(in_front));
-                }
-            }
-        }
+        // Every path that moves `active` is caught here, at the latest.
+        self.sync_front(cx);
 
         let body = match &self.tabs[self.active] {
             TabContent::Connect(welcome) => welcome.clone().into_any_element(),

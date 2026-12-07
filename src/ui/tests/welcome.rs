@@ -1292,17 +1292,21 @@ fn a_click_on_another_card_replaces_the_attempt_in_flight(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn with_no_keychain_a_card_asks_for_the_password(cx: &mut TestAppContext) {
+fn with_no_keychain_a_card_asks_for_the_ssh_password(cx: &mut TestAppContext) {
     crate::db::store::set_keychain_unavailable_for_test(true);
     let handle = workspace(cx);
-    let config = ConnectionConfig {
+    let mut config = ConnectionConfig {
         name: "Orders".into(),
         username: "app".into(),
-        host: "127.0.0.1".into(),
-        // Nothing listens here, so the connect fails fast.
-        port: 1,
+        host: "db.internal".into(),
         ..ConnectionConfig::new(Engine::Postgres)
     };
+    config.ssh.enabled = true;
+    config.ssh.auth = crate::db::SshAuth::Password;
+    config.ssh.host = "127.0.0.1".into();
+    // Nothing listens here, so the connect fails fast.
+    config.ssh.port = 1;
+    config.ssh.username = "tunnel".into();
     let id = config.id;
     let welcome = launcher_with(cx, &handle, vec![config]);
 
@@ -1313,10 +1317,12 @@ fn with_no_keychain_a_card_asks_for_the_password(cx: &mut TestAppContext) {
     );
     let prompt = welcome
         .update(cx, |welcome, _| welcome.prompt_for_test())
-        .expect("a card with no password to use should ask for one");
+        .expect("a card with no SSH password to use should ask for one");
     let (password, ssh, error, can_remember) =
         prompt.read_with(cx, |prompt, _| prompt.shape_for_test());
-    assert!(password && !ssh);
+    // The database password is not asked for up front: the server may need
+    // none, and its refusal is what would ask.
+    assert!(!password && ssh);
     assert_eq!(error, None);
     assert!(
         !can_remember,
@@ -1327,7 +1333,7 @@ fn with_no_keychain_a_card_asks_for_the_password(cx: &mut TestAppContext) {
     // prompt so the password can be fixed there.
     cx.update_window(handle.window.into(), |_, window, cx| {
         prompt.update(cx, |prompt, cx| {
-            prompt.type_for_test(Some("secret"), None, window, cx);
+            prompt.type_for_test(None, Some("secret"), window, cx);
             prompt.submit(cx);
         })
     })
@@ -1343,6 +1349,38 @@ fn with_no_keychain_a_card_asks_for_the_password(cx: &mut TestAppContext) {
     assert_eq!(
         welcome.update(cx, |welcome, _| welcome.error_for_test()),
         None
+    );
+    crate::db::store::set_keychain_unavailable_for_test(false);
+}
+
+#[gpui_kit::test]
+fn with_no_keychain_a_server_card_tries_without_a_password_first(cx: &mut TestAppContext) {
+    crate::db::store::set_keychain_unavailable_for_test(true);
+    let handle = workspace(cx);
+    let config = ConnectionConfig {
+        host: "127.0.0.1".into(),
+        // Nothing listens here: the failure is not a refused password, so
+        // nothing asks for one.
+        port: 1,
+        ..ConnectionConfig::new(Engine::Postgres)
+    };
+    let id = config.id;
+    let welcome = launcher_with(cx, &handle, vec![config]);
+
+    click_workspace(
+        cx,
+        &handle,
+        gpui_kit::SharedString::from(format!("connect-{id}")),
+    );
+    assert!(
+        welcome
+            .update(cx, |welcome, _| welcome.prompt_for_test())
+            .is_none()
+    );
+    assert!(
+        welcome
+            .update(cx, |welcome, _| welcome.error_for_test())
+            .is_some()
     );
     crate::db::store::set_keychain_unavailable_for_test(false);
 }
@@ -1402,4 +1440,36 @@ fn a_card_names_a_safety_mode_other_than_the_default(cx: &mut TestAppContext) {
         assert!(window.find("title-safety").visible());
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_card_that_asks_first_still_replaces_the_attempt_in_flight(cx: &mut TestAppContext) {
+    crate::db::store::set_keychain_unavailable_for_test(true);
+    let handle = workspace(cx);
+    let database = runtime::block_on(TempDatabase::new());
+    let stuck = database.config();
+    let mut asks = ConnectionConfig::new(Engine::Postgres);
+    asks.ssh.enabled = true;
+    asks.ssh.auth = crate::db::SshAuth::Password;
+    let welcome = launcher_with(cx, &handle, vec![stuck.clone(), asks.clone()]);
+
+    welcome.update(cx, |welcome, cx| {
+        welcome.start_connecting_for_test(stuck.id, cx)
+    });
+    click_workspace(
+        cx,
+        &handle,
+        gpui_kit::SharedString::from(format!("connect-{}", asks.id)),
+    );
+    assert!(
+        welcome
+            .update(cx, |welcome, _| welcome.prompt_for_test())
+            .is_some()
+    );
+    assert_eq!(
+        welcome.update(cx, |welcome, _| welcome.connecting_for_test()),
+        None,
+        "the first card's attempt must not open behind the second's prompt"
+    );
+    crate::db::store::set_keychain_unavailable_for_test(false);
 }

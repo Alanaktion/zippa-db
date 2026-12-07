@@ -452,6 +452,7 @@ impl TableView {
     /// the table's own definition does.
     fn load_row_key(&mut self, cx: &mut Context<Self>) {
         self.loading = true;
+        self.busy_clock.start();
         self.row_key_read += 1;
         let read = self.row_key_read;
         cx.notify();
@@ -616,6 +617,7 @@ impl TableView {
     /// session's refresh action.
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
         self.loading = true;
+        self.busy_clock.start();
         self.error = None;
         self.notice = None;
         self.grid.update(cx, |grid, cx| grid.set_loading(true, cx));
@@ -967,6 +969,7 @@ impl TableView {
         } = write;
 
         self.committing = true;
+        self.busy_clock.start();
         self.error = None;
         self.notice = None;
         cx.notify();

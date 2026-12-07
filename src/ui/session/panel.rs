@@ -738,7 +738,6 @@ impl SessionPanel {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn is_running(&self) -> bool {
         matches!(
             &self.content,
@@ -780,6 +779,7 @@ impl SessionPanel {
             error,
             show_messages,
             progress,
+            clock,
             ..
         } = &mut self.content
         {
@@ -793,6 +793,7 @@ impl SessionPanel {
             if matches!(status, Status::Running) {
                 *error = None;
                 *show_messages = false;
+                clock.start();
             }
             *slot = status;
         }
@@ -1058,8 +1059,12 @@ impl SessionPanel {
         }
 
         grid.update(cx, |grid, cx| grid.set_result(chosen, cx));
-        let summary = self.result_summary();
-        self.set_status(Status::Done(summary));
+        // Looking at an earlier result while a run is in flight leaves the
+        // run's status (and its clock and progress) alone.
+        if !self.is_running() {
+            let summary = self.result_summary();
+            self.set_status(Status::Done(summary));
+        }
         cx.notify();
     }
 
@@ -1549,7 +1554,10 @@ impl SessionPanel {
         // While the pane carries a failure, the bar only names the state:
         // the whole message is in the pane, and repeating it here would
         // just cap and scroll it in a 72px strip.
-        let message = if self.pane_error().is_some() && matches!(status, Status::Error(_)) {
+        // Only the pane's own error is shortened: another failure (an export
+        // of the rows, say) still says what it was here.
+        let message = if matches!(status, Status::Error(error) if self.pane_error() == Some(error.as_str()))
+        {
             "Error".to_string()
         } else if matches!(status, Status::Running) {
             self.running_message(elapsed)

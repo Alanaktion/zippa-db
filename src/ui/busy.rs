@@ -67,6 +67,13 @@ pub struct ElapsedTicker {
 }
 
 impl ElapsedTicker {
+    /// Note that work has just started, so the count runs from now even if
+    /// the view is not drawn until later, and a run that follows another
+    /// with no idle frame between them starts from zero.
+    pub fn start(&mut self) {
+        self.since = Some(Instant::now());
+    }
+
     /// Follow `busy`, and say how long the work has been in flight.
     pub fn track<T: 'static>(&mut self, busy: bool, cx: &mut Context<T>) -> Option<Duration> {
         if !busy {

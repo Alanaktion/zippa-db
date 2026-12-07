@@ -385,18 +385,16 @@ impl SecretEdits {
 
 /// What the keychain holds for a saved connection, and what is missing.
 ///
-/// A card click connects with what is found. A secret the keychain could not
-/// be asked for at all (no Secret Service on a Linux desktop, say), or an SSH
-/// password it does not hold, is asked for instead. A missing database
-/// password is not: the server may need none (trust auth), and when it does,
-/// its refusal is what asks.
+/// A card click connects with what is found. An SSH secret the keychain could
+/// not be asked for at all (no Secret Service on a Linux desktop, say), or an
+/// SSH password it does not hold, is asked for instead. A database password
+/// is never asked for up front, found or not: the server may need none (trust
+/// auth), and when it does, its refusal is what asks.
 #[derive(Default)]
 pub struct SavedSecrets {
     pub credentials: Credentials,
     /// Why the keychain could not be read, when it could not.
     pub unavailable: Option<String>,
-    /// The database password must be asked for.
-    pub ask_password: bool,
     /// The SSH password or passphrase must be asked for.
     pub ask_ssh: bool,
 }
@@ -404,7 +402,7 @@ pub struct SavedSecrets {
 impl SavedSecrets {
     /// Whether anything must be asked for before connecting.
     pub fn must_ask(&self) -> bool {
-        self.ask_password || self.ask_ssh
+        self.ask_ssh
     }
 }
 
@@ -414,12 +412,11 @@ impl SavedSecrets {
 pub fn saved_secrets(config: &ConnectionConfig) -> SavedSecrets {
     let mut found = SavedSecrets::default();
     if !config.engine.is_file_based() {
+        // Even with no keychain, the server may need no password (trust
+        // auth); its refusal is what asks, so nothing is asked up front.
         match password(&config.id) {
             Ok(password) => found.credentials.password = password,
-            Err(error) => {
-                found.unavailable = Some(crate::db::health::describe(&error));
-                found.ask_password = true;
-            }
+            Err(error) => found.unavailable = Some(crate::db::health::describe(&error)),
         }
     }
     if config.ssh.enabled && config.ssh.auth != SshAuth::Agent {

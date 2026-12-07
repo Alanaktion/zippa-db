@@ -14,6 +14,7 @@ use gpui_kit::component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, EventEmitter, SharedString, Window, actions, div};
 
+use crate::db::health::Refused;
 use crate::db::store::SecretEdits;
 use crate::db::{ConnectionConfig, Credentials};
 use crate::ui::busy::spinner;
@@ -95,6 +96,43 @@ impl PasswordPrompt {
         if let Some(input) = self.password.as_ref().or(self.ssh.as_ref()) {
             input.update(cx, |input, cx| input.focus(window, cx));
         }
+    }
+
+    /// The server turned `refused` down: ask for it (adding its box if the
+    /// prompt did not have one), keep the secrets in `used` that got through,
+    /// and say why.
+    pub(crate) fn refused(
+        &mut self,
+        refused: Refused,
+        used: Credentials,
+        message: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.known = used;
+        let placeholder = match refused {
+            Refused::Password => "Password",
+            Refused::Ssh => "SSH password or passphrase",
+        };
+        let missing = match refused {
+            Refused::Password => self.password.is_none(),
+            Refused::Ssh => self.ssh.is_none(),
+        };
+        if missing {
+            let input = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .masked(true)
+                    .placeholder(placeholder)
+            });
+            cx.subscribe_in(&input, window, Self::on_input_event)
+                .detach();
+            input.update(cx, |input, cx| input.focus(window, cx));
+            match refused {
+                Refused::Password => self.password = Some(input),
+                Refused::Ssh => self.ssh = Some(input),
+            }
+        }
+        self.connect_failed(message, cx);
     }
 
     /// The connect it asked for failed: say why and let the user try again.

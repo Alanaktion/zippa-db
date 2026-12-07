@@ -19,7 +19,7 @@ use gpui_kit::component::{ActiveTheme, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Context, Entity, EntityId, EventEmitter, ExternalPaths, FocusHandle, Focusable, Global,
-    Window, actions, div, px,
+    ScrollHandle, Window, actions, div, px,
 };
 use uuid::Uuid;
 
@@ -68,6 +68,10 @@ struct Connecting {
     abort: Option<tokio::task::AbortHandle>,
     /// The editor or prompt it was started from, if any.
     from: Option<EntityId>,
+    /// Secrets typed into the prompt with Remember on: written to the
+    /// keychain only if this attempt opens the connection, and dropped with
+    /// it otherwise.
+    remember: Option<SecretEdits>,
 }
 
 /// Width of the editor dialog: enough for the form, not a full window.
@@ -124,14 +128,17 @@ pub struct Welcome {
     /// connects to it; the arrows move it while the caret stays in the
     /// search box.
     highlight: usize,
+    /// The card list's scroll position, so a highlight moved off screen by
+    /// the arrows is scrolled into view.
+    list_scroll: ScrollHandle,
+    /// Counts card activations, so a keychain lookup for a card the user
+    /// has since moved on from does not prompt or connect.
+    activations: u64,
     /// The password prompt open over the launcher, if any.
     prompt: Option<Entity<PasswordPrompt>>,
     /// Why the keychain could not be read the last time it was asked, so a
     /// prompt opened for a refused password does not offer to keep it.
     keychain_unavailable: Option<String>,
-    /// Secrets typed into the prompt with Remember on, written to the
-    /// keychain once the connection they were typed for has opened.
-    remember_on_connect: Option<(Uuid, SecretEdits)>,
     /// An error to show in the banner at the top of the screen.
     error: Option<String>,
     /// Whether the saved list failed to load, so an empty screen may not
@@ -166,9 +173,10 @@ impl Welcome {
             connecting: None,
             attempts: 0,
             highlight: 0,
+            list_scroll: ScrollHandle::default(),
+            activations: 0,
             prompt: None,
             keychain_unavailable: None,
-            remember_on_connect: None,
             load_failed: error.is_some(),
             error,
             editor: None,
@@ -216,6 +224,7 @@ impl Welcome {
         }
         let current = self.highlight.min(count - 1);
         self.highlight = current.saturating_add_signed(step).min(count - 1);
+        self.list_scroll.scroll_to_item(self.highlight);
         cx.notify();
     }
 
@@ -562,6 +571,18 @@ impl Welcome {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Activating another card gives up the attempt in flight now, before
+        // the lookup, so its prompt (if it needs one) never sits beside a
+        // connection still opening for the card before it.
+        if self
+            .connecting
+            .as_ref()
+            .is_some_and(|connecting| connecting.id != config.id)
+        {
+            self.cancel_connect(cx);
+        }
+        self.activations += 1;
+        let activation = self.activations;
         let lookup = {
             let config = config.clone();
             cx.background_spawn(async move { store::saved_secrets(&config) })
@@ -569,10 +590,14 @@ impl Welcome {
         cx.spawn(async move |this, cx| {
             let found = lookup.await;
             this.update_in(cx, |this, window, cx| {
+                // Another card was activated while this one was looked up.
+                if this.activations != activation {
+                    return;
+                }
                 this.keychain_unavailable = found.unavailable.clone();
                 if found.must_ask() {
                     let ask = PromptAsk {
-                        password: found.ask_password,
+                        password: false,
                         ssh: found.ask_ssh,
                         keychain_unavailable: found.unavailable,
                         error: None,
@@ -662,7 +687,6 @@ impl Welcome {
                 typed,
                 remember,
             } => {
-                self.remember_on_connect = remember.then(|| (config.id, typed.clone()));
                 self.connect(
                     config.clone(),
                     credentials.clone(),
@@ -670,6 +694,11 @@ impl Welcome {
                     window,
                     cx,
                 );
+                if let Some(connecting) = self.connecting.as_mut()
+                    && connecting.from == Some(prompt.entity_id())
+                {
+                    connecting.remember = remember.then(|| typed.clone());
+                }
             }
             PromptEvent::Cancelled => self.close_prompt(window, cx),
         }
@@ -783,6 +812,7 @@ impl Welcome {
             attempt,
             abort: task.abort_handle(),
             from,
+            remember: None,
         });
         cx.notify();
 
@@ -798,7 +828,10 @@ impl Welcome {
                 {
                     return;
                 }
-                this.connecting = None;
+                let remember = this
+                    .connecting
+                    .take()
+                    .and_then(|connecting| connecting.remember);
                 match result {
                     Ok(Ok(connection)) => {
                         this.error = None;
@@ -812,10 +845,9 @@ impl Welcome {
                         }
                         // What was typed into the prompt is kept only now
                         // that it got the connection in.
-                        if let Some((remembered, secrets)) = this.remember_on_connect.take()
-                            && remembered == connection.config.id
-                        {
-                            store_in_background(move || secrets.save(&remembered), cx);
+                        if let Some(secrets) = remember {
+                            let id = connection.config.id;
+                            store_in_background(move || secrets.save(&id), cx);
                         }
                         this.mark_connected(&connection.config.id, cx);
                         cx.emit(WelcomeEvent::Connected(Arc::new(connection)));
@@ -825,7 +857,15 @@ impl Welcome {
                         // A refused password on a card click is asked for
                         // again, with the server's answer in the prompt.
                         let refused = crate::db::health::refused_secret(&error);
-                        if let Some(refused) = refused
+                        let prompt = this.origin_prompt(from);
+                        if let (Some(refused), Some(prompt)) = (refused, &prompt) {
+                            // The prompt that asked hears it, and gains the
+                            // refused secret's box if it lacked one; the
+                            // secret that got through is kept.
+                            prompt.update(cx, |prompt, cx| {
+                                prompt.refused(refused, used, message, window, cx)
+                            });
+                        } else if let Some(refused) = refused
                             && from.is_none()
                         {
                             let ask = PromptAsk {
@@ -1207,12 +1247,18 @@ impl Welcome {
                     .id("connections")
                     .flex_1()
                     .min_h_0()
+                    // The cards are the container's own children, so the
+                    // highlight's index is the item to scroll to.
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .track_scroll(&self.list_scroll)
                     .overflow_y_scrollbar()
-                    .child(v_flex().gap_2().children(
+                    .children(
                         visible.iter().enumerate().map(|(index, config)| {
                             render_card(self, config, index == highlight, cx)
                         }),
-                    )),
+                    ),
             )
             .when_some(announce, |this, label| {
                 this.child(
@@ -1285,6 +1331,7 @@ impl Welcome {
             attempt: self.attempts,
             abort: None,
             from: None,
+            remember: None,
         });
         cx.notify();
     }
