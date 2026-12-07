@@ -557,6 +557,37 @@ fn press_workspace(cx: &mut TestAppContext, handle: &WorkspaceWindow, keystroke:
     cx.run_until_parked();
 }
 
+/// Type `text` wherever the keyboard is.
+fn type_into_workspace(cx: &mut TestAppContext, handle: &WorkspaceWindow, text: &str) {
+    cx.update_window(handle.window.into(), |_, window, cx| {
+        window.draw(cx).clear(cx);
+        window.input(text, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+/// The launcher, holding `configs`, with the caret in its search box.
+fn launcher_with(
+    cx: &mut TestAppContext,
+    handle: &WorkspaceWindow,
+    configs: Vec<ConnectionConfig>,
+) -> gpui_kit::Entity<crate::ui::welcome::Welcome> {
+    let welcome = handle
+        .update(cx, |workspace, _, _| workspace.active_welcome_for_test())
+        .unwrap()
+        .expect("the active tab should be showing the connection manager");
+    welcome.update(cx, |welcome, cx| {
+        welcome.set_connections_for_test(configs, cx)
+    });
+    cx.update_window(handle.window.into(), |_, window, cx| {
+        welcome.update(cx, |welcome, cx| welcome.focus(window, cx));
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
+    welcome
+}
+
 /// Send `action` to whatever holds the keyboard, as a menu item does.
 fn dispatch_workspace(
     cx: &mut TestAppContext,

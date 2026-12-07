@@ -196,6 +196,8 @@ pub struct TableView {
     /// those keep the count, since they do not change which rows match.
     keep_count: bool,
     loading: bool,
+    /// Counts a read or write in flight, for the footer's `Loading… 12 s`.
+    busy_clock: crate::ui::busy::ElapsedTicker,
     error: Option<String>,
     /// How a row of this table can be addressed by a write; `None` until the
     /// server has been asked.
@@ -334,7 +336,9 @@ impl TableView {
             object,
             grid,
             row_panel,
-            row_panel_visible: true,
+            // The last open/closed choice, app-wide, so closing the panel
+            // once is not undone by every table opened after it.
+            row_panel_visible: !crate::ui::layout::current(cx).row_panel_hidden,
             columns_pane: cx.new(|_| ResizableState::default()),
             limit_input,
             limit,
@@ -346,6 +350,7 @@ impl TableView {
             count_read: 0,
             keep_count: false,
             loading: false,
+            busy_clock: Default::default(),
             error: None,
             row_key: None,
             row_key_read: 0,
@@ -380,15 +385,20 @@ impl TableView {
         cx: &mut Context<Self>,
     ) {
         match event {
-            RowPanelEvent::CloseRequested => {
-                self.row_panel_visible = false;
-                cx.notify();
-            }
+            RowPanelEvent::CloseRequested => self.set_row_panel_visible(false, cx),
         }
     }
 
     fn on_toggle_row_panel(&mut self, _: &ToggleRowPanel, _: &mut Window, cx: &mut Context<Self>) {
-        self.row_panel_visible = !self.row_panel_visible;
+        self.set_row_panel_visible(!self.row_panel_visible, cx);
+    }
+
+    /// Show or hide the row panel, and remember the choice for the next table
+    /// tab and the next launch (the workspace folds the layout into its saved
+    /// state).
+    pub(super) fn set_row_panel_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        self.row_panel_visible = visible;
+        crate::ui::layout::update(cx, |layout| layout.row_panel_hidden = !visible);
         cx.notify();
     }
 
@@ -1595,6 +1605,8 @@ impl Focusable for TableView {
 
 impl Render for TableView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.error.is_none() && (self.loading || self.committing);
+        let elapsed = self.busy_clock.track(busy, cx);
         v_flex()
             .size_full()
             .key_context("TableView")
@@ -1629,7 +1641,7 @@ impl Render for TableView {
             .when(self.confirming.is_some(), |this| {
                 this.child(self.render_confirm(cx))
             })
-            .child(self.render_footer(cx))
+            .child(self.render_footer(elapsed, cx))
     }
 }
 

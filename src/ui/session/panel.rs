@@ -30,8 +30,8 @@ use crate::db::export::{self, Format};
 use crate::db::query::QueryResult;
 use crate::db::result_label::ResultLabel;
 use crate::db::runtime;
-use crate::db::{PinnedConnection, ScriptMode, ScriptRun, TxnState};
-use crate::ui::busy::busy_label;
+use crate::db::{PinnedConnection, ScriptMode, ScriptProgress, ScriptRun, TxnState};
+use crate::ui::busy::{ElapsedTicker, busy_label};
 use crate::ui::completion::SharedCatalog;
 use crate::ui::data_grid::{Copied, DataGrid};
 use crate::ui::layout::{self, Split};
@@ -111,6 +111,9 @@ pub(crate) enum SessionPanelEvent {
     },
     /// The user asked to edit this tab's `:name` query variables.
     EditVariables,
+    /// Something the tab did failed, and its status bar says so. The session
+    /// raises it as a toast only when the tab is not in front.
+    Failed(String),
 }
 
 pub(crate) struct SessionPanel {
@@ -183,6 +186,8 @@ impl SessionPanel {
                 show_messages: false,
                 chart: ChartConfig::default(),
                 limit: QueryLimit::new(window, cx),
+                clock: ElapsedTicker::default(),
+                progress: None,
             },
             focus: cx.focus_handle(),
             group: None,
@@ -774,9 +779,13 @@ impl SessionPanel {
             status: slot,
             error,
             show_messages,
+            progress,
             ..
         } = &mut self.content
         {
+            // A script's run says so after setting its status; anything
+            // else is not a script's, whatever ran before it.
+            *progress = None;
             // A fresh run replaces whatever the pane was showing, error
             // included; its outcome decides what the pane says next. The
             // messages go with it: until the new run lands, the pane is
@@ -812,6 +821,30 @@ impl SessionPanel {
             *error = Some(message);
             results.clear();
             *result = 0;
+        }
+    }
+
+    /// What the status bar says while a run is in flight: `Running… 12 s`,
+    /// or for a script, `Running statement 4 of 12… 12 s`.
+    pub(crate) fn running_message(&self, elapsed: Option<std::time::Duration>) -> String {
+        let step = match &self.content {
+            TabContent::Query {
+                progress: Some(progress),
+                ..
+            } => progress.get(),
+            _ => None,
+        };
+        let text = match step {
+            Some((at, total)) => format!("Running statement {at} of {total}…"),
+            None => "Running…".to_string(),
+        };
+        crate::ui::busy::with_elapsed(&text, elapsed)
+    }
+
+    /// Follow a script's progress in the status bar, or stop following one.
+    pub(crate) fn set_script_progress(&mut self, script: Option<ScriptProgress>) {
+        if let TabContent::Query { progress, .. } = &mut self.content {
+            *progress = script;
         }
     }
 
@@ -1082,7 +1115,7 @@ impl SessionPanel {
             let written = cx
                 .background_spawn(sql_file::write(path.clone(), text))
                 .await;
-            this.update_in(cx, |this, window, cx| {
+            this.update_in(cx, |this, _window, cx| {
                 match written {
                     Ok(()) => {
                         this.set_status(Status::Done(export_notice(row_count, &path, skipped)))
@@ -1090,7 +1123,7 @@ impl SessionPanel {
                     Err(error) => {
                         let message = crate::db::health::describe(&error);
                         this.set_status(Status::Error(message.clone()));
-                        crate::ui::notify_error(window, cx, format!("Error: {message}"));
+                        cx.emit(SessionPanelEvent::Failed(message));
                     }
                 }
                 cx.notify();
@@ -1101,9 +1134,9 @@ impl SessionPanel {
     }
 
     /// Put an export failure where the status bar and the toasts can see it.
-    fn fail_export(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn fail_export(&mut self, message: String, _window: &mut Window, cx: &mut Context<Self>) {
         self.set_status(Status::Error(message.clone()));
-        crate::ui::notify_error(window, cx, format!("Error: {message}"));
+        cx.emit(SessionPanelEvent::Failed(message));
         cx.notify();
     }
 
@@ -1503,7 +1536,12 @@ impl SessionPanel {
             .into_any_element()
     }
 
-    fn render_status_bar(&self, status: &Status, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_status_bar(
+        &self,
+        status: &Status,
+        elapsed: Option<std::time::Duration>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let color = match status {
             Status::Error(_) => cx.theme().danger,
             _ => cx.theme().muted_foreground,
@@ -1513,6 +1551,8 @@ impl SessionPanel {
         // just cap and scroll it in a 72px strip.
         let message = if self.pane_error().is_some() && matches!(status, Status::Error(_)) {
             "Error".to_string()
+        } else if matches!(status, Status::Running) {
+            self.running_message(elapsed)
         } else {
             status.message()
         };
@@ -2017,6 +2057,14 @@ impl Panel for SessionPanel {
 impl Render for SessionPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let key = self.key;
+        // The run's clock repaints the tab once a second while it runs, and
+        // stops with it.
+        let elapsed = match &mut self.content {
+            TabContent::Query { status, clock, .. } => {
+                clock.track(matches!(status, Status::Running), cx)
+            }
+            _ => None,
+        };
         let body = match &self.content {
             TabContent::Query {
                 editor,
@@ -2099,7 +2147,7 @@ impl Render for SessionPanel {
                                 ),
                         ),
                     )
-                    .child(self.render_status_bar(status, cx))
+                    .child(self.render_status_bar(status, elapsed, cx))
                     .into_any_element()
             }
             // The table/structure view carries its own footer, so it fills

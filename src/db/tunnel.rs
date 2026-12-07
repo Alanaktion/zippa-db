@@ -230,17 +230,37 @@ async fn authenticate(
 
     match result {
         AuthResult::Success => Ok(()),
-        AuthResult::Failure { .. } => bail!(
-            "the SSH host refused {} for {}",
-            match ssh.auth {
+        AuthResult::Failure { .. } => Err(SshRefused {
+            what: match ssh.auth {
                 SshAuth::Agent => "every key the SSH agent offered",
                 SshAuth::PrivateKey => "the private key",
                 SshAuth::Password => "the password",
             },
-            ssh.username.trim()
-        ),
+            user: ssh.username.trim().to_string(),
+            asks_for_secret: ssh.auth == SshAuth::Password,
+        }
+        .into()),
     }
 }
+
+/// The SSH host turned the sign-in down. Typed, so the launcher can tell a
+/// refused password (worth asking for again) from any other failure.
+#[derive(Debug)]
+pub struct SshRefused {
+    what: &'static str,
+    user: String,
+    /// Whether typing a secret again could help: a refused password can be
+    /// retyped, a refused key or agent cannot.
+    pub asks_for_secret: bool,
+}
+
+impl fmt::Display for SshRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the SSH host refused {} for {}", self.what, self.user)
+    }
+}
+
+impl std::error::Error for SshRefused {}
 
 /// Offer each key the running agent holds until one is accepted.
 async fn authenticate_with_agent(

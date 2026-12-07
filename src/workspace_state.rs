@@ -75,6 +75,9 @@ pub struct Layout {
     pub agents: Option<f32>,
     /// Hidden with View › Toggle Sidebar, so a wide result has the window.
     pub sidebar_hidden: bool,
+    /// The table tab's row panel was last closed, so new table tabs open
+    /// without it.
+    pub row_panel_hidden: bool,
 }
 
 impl Default for WorkspaceState {
@@ -279,6 +282,7 @@ mod tests {
                 results: Some(240.),
                 agents: None,
                 sidebar_hidden: true,
+                row_panel_hidden: true,
             },
             ..WorkspaceState::default()
         };

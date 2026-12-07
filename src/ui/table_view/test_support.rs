@@ -93,8 +93,7 @@ impl TableView {
     }
 
     pub(crate) fn toggle_row_panel_for_test(&mut self, cx: &mut Context<Self>) {
-        self.row_panel_visible = !self.row_panel_visible;
-        cx.notify();
+        self.set_row_panel_visible(!self.row_panel_visible, cx);
     }
 
     pub(crate) fn row_panel_visible_for_test(&self) -> bool {

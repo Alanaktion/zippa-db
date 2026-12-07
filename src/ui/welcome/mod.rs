@@ -13,12 +13,13 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, EntityId, EventEmitter, ExternalPaths, FocusHandle, Global, Window, div,
-    px,
+    App, Context, Entity, EntityId, EventEmitter, ExternalPaths, FocusHandle, Focusable, Global,
+    Window, actions, div, px,
 };
 use uuid::Uuid;
 
@@ -29,10 +30,45 @@ use crate::ui::{notify_error, sql_file};
 
 mod card;
 mod editor;
+mod password_prompt;
 
-use card::render_card;
+use card::{card_label, render_card};
 use editor::{ConnectionEditor, EditorEvent};
 pub(crate) use editor::{EditorClose, EditorConnect};
+pub(crate) use password_prompt::PromptCancel;
+use password_prompt::{PasswordPrompt, PromptAsk, PromptEvent};
+
+actions!(
+    zippa_db,
+    [
+        /// Move the launcher's highlight to the card above.
+        SelectPreviousConnection,
+        /// Move the launcher's highlight to the card below.
+        SelectNextConnection,
+        /// Connect to the highlighted card.
+        ConnectHighlighted,
+        /// Open the editor for the highlighted card.
+        EditHighlighted,
+        /// Give up on the connection attempt in progress.
+        CancelConnect,
+    ]
+);
+
+/// Width of the password prompt.
+const PROMPT_WIDTH: f32 = 420.;
+
+/// A connection attempt in flight.
+struct Connecting {
+    id: Uuid,
+    /// Counts attempts, so one that was cancelled or replaced cannot land
+    /// after the attempt that replaced it.
+    attempt: u64,
+    /// Stops the attempt on the runtime, which drops whatever it had opened
+    /// (an SSH tunnel included). `None` under test, where it has already run.
+    abort: Option<tokio::task::AbortHandle>,
+    /// The editor or prompt it was started from, if any.
+    from: Option<EntityId>,
+}
 
 /// Width of the editor dialog: enough for the form, not a full window.
 const EDITOR_WIDTH: f32 = 560.;
@@ -80,8 +116,22 @@ impl SavedConnections {
 pub struct Welcome {
     /// Search text over the saved list.
     query: Entity<InputState>,
-    /// The connection being connected to, if any.
-    connecting: Option<Uuid>,
+    /// The connection attempt in flight, if any.
+    connecting: Option<Connecting>,
+    /// Counts connection attempts; see [`Connecting::attempt`].
+    attempts: u64,
+    /// The card the keyboard is on, as an index into the cards shown. Enter
+    /// connects to it; the arrows move it while the caret stays in the
+    /// search box.
+    highlight: usize,
+    /// The password prompt open over the launcher, if any.
+    prompt: Option<Entity<PasswordPrompt>>,
+    /// Why the keychain could not be read the last time it was asked, so a
+    /// prompt opened for a refused password does not offer to keep it.
+    keychain_unavailable: Option<String>,
+    /// Secrets typed into the prompt with Remember on, written to the
+    /// keychain once the connection they were typed for has opened.
+    remember_on_connect: Option<(Uuid, SecretEdits)>,
     /// An error to show in the banner at the top of the screen.
     error: Option<String>,
     /// Whether the saved list failed to load, so an empty screen may not
@@ -114,6 +164,11 @@ impl Welcome {
         Self {
             query,
             connecting: None,
+            attempts: 0,
+            highlight: 0,
+            prompt: None,
+            keychain_unavailable: None,
+            remember_on_connect: None,
             load_failed: error.is_some(),
             error,
             editor: None,
@@ -128,9 +183,120 @@ impl Welcome {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A new search puts the highlight back on the best match. Enter is
+        // bound to `ConnectHighlighted` under the box itself, so the box
+        // never sees it.
         if matches!(event, InputEvent::Change) {
+            self.highlight = 0;
             cx.notify();
         }
+    }
+
+    /// The cards the search leaves, in the order they are drawn.
+    fn visible(&self, cx: &App) -> Vec<ConnectionConfig> {
+        let query = self.query.read(cx).value().trim().to_string();
+        ordered(SavedConnections::read(cx))
+            .into_iter()
+            .filter(|config| matches_query(config, &query))
+            .cloned()
+            .collect()
+    }
+
+    /// The highlighted card, if any is shown.
+    fn highlighted(&self, cx: &App) -> Option<ConnectionConfig> {
+        let visible = self.visible(cx);
+        let index = self.highlight.min(visible.len().saturating_sub(1));
+        visible.into_iter().nth(index)
+    }
+
+    fn move_highlight(&mut self, step: isize, cx: &mut Context<Self>) {
+        let count = self.visible(cx).len();
+        if count == 0 {
+            return;
+        }
+        let current = self.highlight.min(count - 1);
+        self.highlight = current.saturating_add_signed(step).min(count - 1);
+        cx.notify();
+    }
+
+    fn on_select_previous(
+        &mut self,
+        _: &SelectPreviousConnection,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_highlight(-1, cx);
+    }
+
+    fn on_select_next(
+        &mut self,
+        _: &SelectNextConnection,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_highlight(1, cx);
+    }
+
+    /// Enter in the search box: connect to the highlighted card, the way a
+    /// click on it does (so a production auto-apply card still asks). With
+    /// no card shown, nothing happens.
+    fn on_connect_highlighted(
+        &mut self,
+        _: &ConnectHighlighted,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(config) = self.highlighted(cx) {
+            self.connect_saved_with_confirmation(config, window, cx);
+        }
+    }
+
+    /// Cmd+Enter in the search box: edit the highlighted card.
+    fn on_edit_highlighted(
+        &mut self,
+        _: &EditHighlighted,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(config) = self.highlighted(cx) {
+            self.edit(config.id, window, cx);
+        }
+    }
+
+    fn on_cancel_connect(
+        &mut self,
+        _: &CancelConnect,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.connecting.is_some() {
+            self.cancel_connect(cx);
+        } else {
+            cx.propagate();
+        }
+    }
+
+    /// Stop the attempt in flight, closing whatever it opened, and put its
+    /// card back as it was: a cancel is not a failure, so no banner. An
+    /// editor or prompt that started it is told.
+    fn cancel_connect(&mut self, cx: &mut Context<Self>) {
+        let Some(connecting) = self.connecting.take() else {
+            return;
+        };
+        if let Some(abort) = connecting.abort {
+            abort.abort();
+        }
+        if let Some(editor) = self.origin_editor(connecting.from) {
+            editor.update(cx, |editor, cx| {
+                editor.connect_failed("the connection was cancelled".into(), cx)
+            });
+        }
+        if let Some(prompt) = self.origin_prompt(connecting.from) {
+            prompt.update(cx, |prompt, cx| {
+                prompt.connect_failed("the connection was cancelled".into(), cx)
+            });
+        }
+        cx.notify();
     }
 
     /// Put the caret in the search box when there is something to search, or
@@ -144,7 +310,9 @@ impl Welcome {
     }
 
     fn is_connecting(&self, id: &Uuid) -> bool {
-        self.connecting == Some(*id)
+        self.connecting
+            .as_ref()
+            .is_some_and(|connecting| connecting.id == *id)
     }
 
     /// Open the editor for a new connection, or pre-filled from `config`.
@@ -385,13 +553,134 @@ impl Welcome {
     }
 
     /// Connect to a saved connection, looking its secrets up on demand.
+    ///
+    /// A secret the keychain cannot supply is asked for in the password
+    /// prompt instead (see [`store::saved_secrets`]).
     fn connect_saved(
         &mut self,
         config: ConnectionConfig,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.connect_resolving(config, SecretEdits::default(), true, None, cx);
+        let lookup = {
+            let config = config.clone();
+            cx.background_spawn(async move { store::saved_secrets(&config) })
+        };
+        cx.spawn(async move |this, cx| {
+            let found = lookup.await;
+            this.update_in(cx, |this, window, cx| {
+                this.keychain_unavailable = found.unavailable.clone();
+                if found.must_ask() {
+                    let ask = PromptAsk {
+                        password: found.ask_password,
+                        ssh: found.ask_ssh,
+                        keychain_unavailable: found.unavailable,
+                        error: None,
+                    };
+                    this.open_prompt(config, found.credentials, ask, window, cx);
+                } else {
+                    this.connect(config, found.credentials, None, window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Ask for the secrets `ask` names before connecting to `config`;
+    /// `known` holds whatever the keychain did supply.
+    fn open_prompt(
+        &mut self,
+        config: ConnectionConfig,
+        known: Credentials,
+        ask: PromptAsk,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // One dialog at a time.
+        if self.prompt.is_some() || window.has_active_dialog(cx) {
+            return;
+        }
+        let title = format!("Password for {}", config.display_name());
+        let prompt = cx.new(|cx| PasswordPrompt::new(config.clone(), known, ask, window, cx));
+        cx.subscribe_in(&prompt, window, move |this, prompt, event, window, cx| {
+            this.on_prompt_event(prompt, &config, event, window, cx)
+        })
+        .detach();
+        self.prompt = Some(prompt.clone());
+
+        let welcome = cx.entity().downgrade();
+        let body = prompt.clone();
+        window.open_dialog(cx, move |dialog, _window, _cx| {
+            let welcome = welcome.clone();
+            dialog
+                .w(px(PROMPT_WIDTH))
+                .title(title.clone())
+                .on_close(move |_, _window, cx| {
+                    welcome.update(cx, |this, cx| this.prompt_closed(cx)).ok();
+                })
+                .child(body.clone())
+        });
+        prompt.update(cx, |prompt, cx| prompt.focus(window, cx));
+        cx.notify();
+    }
+
+    /// The prompt went away, however it went: an attempt it started goes
+    /// with it.
+    fn prompt_closed(&mut self, cx: &mut Context<Self>) {
+        let Some(prompt) = self.prompt.take() else {
+            return;
+        };
+        if self
+            .connecting
+            .as_ref()
+            .is_some_and(|connecting| connecting.from == Some(prompt.entity_id()))
+        {
+            self.cancel_connect(cx);
+        }
+        cx.notify();
+    }
+
+    fn close_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.prompt.is_some() {
+            self.prompt_closed(cx);
+            window.close_dialog(cx);
+        }
+    }
+
+    fn on_prompt_event(
+        &mut self,
+        prompt: &Entity<PasswordPrompt>,
+        config: &ConnectionConfig,
+        event: &PromptEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            PromptEvent::Connect {
+                credentials,
+                typed,
+                remember,
+            } => {
+                self.remember_on_connect = remember.then(|| (config.id, typed.clone()));
+                self.connect(
+                    config.clone(),
+                    credentials.clone(),
+                    Some(prompt.entity_id()),
+                    window,
+                    cx,
+                );
+            }
+            PromptEvent::Cancelled => self.close_prompt(window, cx),
+        }
+    }
+
+    /// The open prompt, when it is the one `from` names.
+    fn origin_prompt(&self, from: Option<EntityId>) -> Option<Entity<PasswordPrompt>> {
+        let from = from?;
+        self.prompt
+            .clone()
+            .filter(|prompt| prompt.entity_id() == from)
     }
 
     /// Work out the secrets to connect with off the UI thread, then connect.
@@ -456,28 +745,59 @@ impl Welcome {
         // One connection attempt at a time: a second activation while the
         // first is still opening must not start another, or two live sessions
         // would open on the one connection. An editor that asked is told, or
-        // its Connect would spin on with nothing behind it.
-        if self.connecting.is_some() {
-            if let Some(editor) = self.origin_editor(from) {
-                editor.update(cx, |editor, cx| {
-                    editor.connect_failed(
-                        "another connection is still opening; try again once it has".into(),
-                        cx,
-                    )
-                });
+        // its Connect would spin on with nothing behind it. A card or the
+        // prompt asking for another connection gives up the first attempt
+        // and starts the new one, so a click is never silently dropped.
+        if let Some(current) = &self.connecting {
+            if self.origin_editor(from).is_some() {
+                if let Some(editor) = self.origin_editor(from) {
+                    editor.update(cx, |editor, cx| {
+                        editor.connect_failed(
+                            "another connection is still opening; try again once it has".into(),
+                            cx,
+                        )
+                    });
+                }
+                return;
             }
-            return;
+            if current.id == config.id && current.from == from {
+                return;
+            }
+            self.cancel_connect(cx);
         }
 
-        self.connecting = Some(config.id);
+        self.attempts += 1;
+        let attempt = self.attempts;
         self.error = None;
+
+        let id = config.id;
+        // Kept for a prompt after a refusal: the secret that was not
+        // refused is still good.
+        let used = credentials.clone();
+        let task = runtime::spawn({
+            let config = config.clone();
+            async move { Connection::open_with(config, credentials).await }
+        });
+        self.connecting = Some(Connecting {
+            id,
+            attempt,
+            abort: task.abort_handle(),
+            from,
+        });
         cx.notify();
 
-        let task =
-            runtime::spawn(async move { Connection::open_with(config.clone(), credentials).await });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             this.update_in(cx, |this, window, cx| {
+                // Cancelled, or replaced by a later attempt: that one owns
+                // the card now, and this one has nothing left to say.
+                if this
+                    .connecting
+                    .as_ref()
+                    .is_none_or(|connecting| connecting.attempt != attempt)
+                {
+                    return;
+                }
                 this.connecting = None;
                 match result {
                     Ok(Ok(connection)) => {
@@ -487,11 +807,37 @@ impl Welcome {
                         if this.origin_editor(from).is_some() {
                             this.close_editor(window, cx);
                         }
+                        if this.origin_prompt(from).is_some() {
+                            this.close_prompt(window, cx);
+                        }
+                        // What was typed into the prompt is kept only now
+                        // that it got the connection in.
+                        if let Some((remembered, secrets)) = this.remember_on_connect.take()
+                            && remembered == connection.config.id
+                        {
+                            store_in_background(move || secrets.save(&remembered), cx);
+                        }
                         this.mark_connected(&connection.config.id, cx);
                         cx.emit(WelcomeEvent::Connected(Arc::new(connection)));
                     }
                     Ok(Err(error)) => {
-                        this.connect_failed(crate::db::health::describe(&error), from, window, cx);
+                        let message = crate::db::health::describe(&error);
+                        // A refused password on a card click is asked for
+                        // again, with the server's answer in the prompt.
+                        let refused = crate::db::health::refused_secret(&error);
+                        if let Some(refused) = refused
+                            && from.is_none()
+                        {
+                            let ask = PromptAsk {
+                                password: refused == crate::db::health::Refused::Password,
+                                ssh: refused == crate::db::health::Refused::Ssh,
+                                keychain_unavailable: this.keychain_unavailable.clone(),
+                                error: Some(message),
+                            };
+                            this.open_prompt(config, used, ask, window, cx);
+                        } else {
+                            this.connect_failed(message, from, window, cx);
+                        }
                     }
                     Err(_) => {
                         this.connect_failed(
@@ -516,15 +862,20 @@ impl Welcome {
         &mut self,
         message: String,
         from: Option<EntityId>,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if let Some(editor) = self.origin_editor(from) {
             editor.update(cx, |editor, cx| editor.connect_failed(message, cx));
             return;
         }
-        self.error = Some(message.clone());
-        notify_error(window, cx, format!("Error: {message}"));
+        if let Some(prompt) = self.origin_prompt(from) {
+            prompt.update(cx, |prompt, cx| prompt.connect_failed(message, cx));
+            return;
+        }
+        // The banner is the launcher's place for it; a toast as well would
+        // only say it twice.
+        self.error = Some(message);
         cx.notify();
     }
 
@@ -705,9 +1056,8 @@ impl Welcome {
         }
     }
 
-    /// Show `message` in the launcher's banner, and raise it as a toast.
-    fn show_error(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
-        notify_error(window, cx, format!("Error: {message}"));
+    /// Show `message` in the launcher's banner.
+    fn show_error(&mut self, message: String, _window: &mut Window, cx: &mut Context<Self>) {
         self.error = Some(message);
         cx.notify();
     }
@@ -813,17 +1163,23 @@ impl Welcome {
     }
 
     /// The search box and the cards it filters, or the empty state.
-    fn render_body(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let connections = SavedConnections::read(cx).to_vec();
-        if connections.is_empty() {
+    fn render_body(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if SavedConnections::read(cx).is_empty() {
             return self.render_empty(cx).into_any_element();
         }
 
-        let query = self.query.read(cx).value().trim().to_string();
-        let visible: Vec<&ConnectionConfig> = ordered(&connections)
-            .into_iter()
-            .filter(|config| matches_query(config, &query))
-            .collect();
+        let visible = self.visible(cx);
+        let highlight = self.highlight.min(visible.len().saturating_sub(1));
+        // Said aloud as the highlight moves, while the caret is in the search
+        // box: the card itself never takes the focus, so nothing else would
+        // tell a screen reader which one Enter is about to open.
+        let announce = self
+            .query
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window)
+            .then(|| visible.get(highlight).map(card_label))
+            .flatten();
 
         // A single reading column, centered and capped so the cards stay a
         // comfortable width on a wide window.
@@ -852,14 +1208,20 @@ impl Welcome {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scrollbar()
-                    .child(
-                        v_flex().gap_2().children(
-                            visible
-                                .into_iter()
-                                .map(|config| render_card(self, config, cx)),
-                        ),
-                    ),
+                    .child(v_flex().gap_2().children(
+                        visible.iter().enumerate().map(|(index, config)| {
+                            render_card(self, config, index == highlight, cx)
+                        }),
+                    )),
             )
+            .when_some(announce, |this, label| {
+                this.child(
+                    LiveRegion::new("connection-highlight", label)
+                        .absolute()
+                        .size_0()
+                        .overflow_hidden(),
+                )
+            })
             .into_any_element()
     }
 
@@ -899,6 +1261,38 @@ impl Welcome {
                     .tooltip_with_action("Open SQLite file", &OpenSqliteFile, Some("Welcome"))
                     .on_click(cx.listener(|this, _, window, cx| this.open_sqlite_file(window, cx))),
             )
+    }
+
+    /// The card the launcher's highlight is on.
+    #[cfg(test)]
+    pub(crate) fn highlighted_for_test(&self, cx: &App) -> Option<Uuid> {
+        self.highlighted(cx).map(|config| config.id)
+    }
+
+    /// The connection an attempt is in flight for.
+    #[cfg(test)]
+    pub(crate) fn connecting_for_test(&self) -> Option<Uuid> {
+        self.connecting.as_ref().map(|connecting| connecting.id)
+    }
+
+    /// Pretend an attempt for `id` is still opening, the way one to an
+    /// unreachable host would be (under test, a real one has already ended).
+    #[cfg(test)]
+    pub(crate) fn start_connecting_for_test(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        self.attempts += 1;
+        self.connecting = Some(Connecting {
+            id,
+            attempt: self.attempts,
+            abort: None,
+            from: None,
+        });
+        cx.notify();
+    }
+
+    /// The password prompt open over the launcher.
+    #[cfg(test)]
+    pub(crate) fn prompt_for_test(&self) -> Option<Entity<PasswordPrompt>> {
+        self.prompt.clone()
     }
 
     /// Put the saved list in place without touching the on-disk store.
@@ -1106,6 +1500,8 @@ where
         }
         Err(error) => {
             let message = crate::db::health::describe(&error);
+            // A background write: the launcher may be behind a dialog or
+            // another tab, so the toast is what is sure to be seen.
             this.update_in(cx, |this, window, cx| {
                 notify_error(window, cx, format!("Error: {message}"));
                 this.error = Some(message);
@@ -1118,18 +1514,23 @@ where
 }
 
 impl Render for Welcome {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .size_full()
             .track_focus(&self.focus)
             .key_context("Welcome")
             .on_action(cx.listener(Self::on_new_connection))
+            .on_action(cx.listener(Self::on_select_previous))
+            .on_action(cx.listener(Self::on_select_next))
+            .on_action(cx.listener(Self::on_connect_highlighted))
+            .on_action(cx.listener(Self::on_edit_highlighted))
+            .on_action(cx.listener(Self::on_cancel_connect))
             .on_drop(cx.listener(Self::on_drop_paths))
             .child(self.render_header(cx))
             .when_some(self.error.clone(), |this, error| {
                 this.child(self.render_error(&error, cx))
             })
-            .child(self.render_body(cx))
+            .child(self.render_body(window, cx))
     }
 }
 

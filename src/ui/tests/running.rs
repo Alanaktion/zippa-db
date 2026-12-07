@@ -703,3 +703,55 @@ fn a_scripts_result_tabs_say_what_each_result_is(cx: &mut TestAppContext) {
         labels[1].1
     );
 }
+
+#[gpui_kit::test]
+fn a_failed_run_in_front_is_not_raised_as_a_toast_too(cx: &mut TestAppContext) {
+    let (_database, handle) = session_with_objects(cx);
+    crate::ui::take_raised_errors_for_test();
+
+    prepare_editor(cx, handle, "select * from not_a_table", 0);
+    press(cx, handle, "secondary-enter");
+    cx.run_until_parked();
+    assert!(
+        crate::ui::take_raised_errors_for_test().is_empty(),
+        "the pane already shows the error"
+    );
+
+    // A session behind another workspace tab has nowhere visible to say it,
+    // so the toast names the tab.
+    handle
+        .update(cx, |session, _, _| session.set_in_front(false))
+        .unwrap();
+    press(cx, handle, "secondary-enter");
+    cx.run_until_parked();
+    let raised = crate::ui::take_raised_errors_for_test();
+    assert_eq!(raised.len(), 1, "{raised:?}");
+    assert!(raised[0].starts_with("Error in Query 1: "), "{raised:?}");
+}
+
+#[gpui_kit::test]
+fn a_run_counts_its_time_only_while_it_runs(cx: &mut TestAppContext) {
+    let (_database, handle) = session_with_objects(cx);
+    let ticking = |cx: &mut TestAppContext| {
+        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+        handle
+            .update(cx, |session, _, cx| {
+                session.active_clock_ticking_for_test(cx)
+            })
+            .unwrap()
+    };
+    assert!(!ticking(cx), "an idle tab has no clock running");
+
+    handle
+        .update(cx, |session, _, cx| session.mark_running_for_test(cx))
+        .unwrap();
+    assert!(ticking(cx), "a run in flight repaints once a second");
+
+    // Cancelling ends the run, and the repaint with it.
+    press(cx, handle, "secondary-.");
+    assert!(
+        !ticking(cx),
+        "nothing keeps repainting once the run is over"
+    );
+}

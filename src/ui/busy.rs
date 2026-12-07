@@ -8,7 +8,8 @@ use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Hsla, SharedString, div};
+use gpui_kit::{App, Context, Hsla, SharedString, Task, div};
+use std::time::{Duration, Instant};
 
 /// A small spinner in the muted foreground colour.
 pub fn spinner(cx: &App) -> Spinner {
@@ -24,6 +25,77 @@ pub fn busy_label(text: impl Into<SharedString>, color: Hsla) -> impl IntoElemen
         .child(Spinner::new().xsmall().color(color))
         .child(div().child(text.into()))
 }
+
+/// How long work has been in flight, for the words beside a spinner:
+/// `None` for the first second, so a fast query never flashes a counter,
+/// then `12 s`, then `3 min 05 s`.
+pub fn elapsed_label(elapsed: Duration) -> Option<String> {
+    let seconds = elapsed.as_secs();
+    match seconds {
+        0 => None,
+        1..60 => Some(format!("{seconds} s")),
+        _ => Some(format!("{} min {:02} s", seconds / 60, seconds % 60)),
+    }
+}
+
+/// `text` with the elapsed time after it, once there is one to show:
+/// `Running… 12 s`.
+pub fn with_elapsed(text: &str, elapsed: Option<Duration>) -> String {
+    match elapsed.and_then(elapsed_label) {
+        Some(elapsed) => format!("{text} {elapsed}"),
+        None => text.to_string(),
+    }
+}
+
+/// The clock behind a live elapsed counter.
+///
+/// A view calls [`ElapsedTicker::track`] from its `render` with whether its
+/// work is in flight. While it is, the ticker repaints the view once a
+/// second; once it is not, the pending repaint is dropped, so nothing keeps
+/// drawing when nothing is running. The spinner beside the number is the
+/// kit's, which follows *Reduce motion*; the number itself is text and
+/// always updates.
+#[derive(Default)]
+pub struct ElapsedTicker {
+    /// When the work in flight was first seen.
+    since: Option<Instant>,
+    /// When the pending repaint is due; a render at or past it schedules
+    /// the next one.
+    due: Option<Instant>,
+    /// The pending repaint. Dropping it cancels it.
+    tick: Option<Task<()>>,
+}
+
+impl ElapsedTicker {
+    /// Follow `busy`, and say how long the work has been in flight.
+    pub fn track<T: 'static>(&mut self, busy: bool, cx: &mut Context<T>) -> Option<Duration> {
+        if !busy {
+            self.since = None;
+            self.due = None;
+            self.tick = None;
+            return None;
+        }
+        let now = Instant::now();
+        let since = *self.since.get_or_insert(now);
+        if self.due.is_none_or(|due| now >= due) {
+            self.due = Some(now + TICK);
+            self.tick = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(TICK).await;
+                this.update(cx, |_, cx| cx.notify()).ok();
+            }));
+        }
+        Some(now - since)
+    }
+
+    /// Whether a repaint is still scheduled.
+    #[cfg(test)]
+    pub fn is_ticking(&self) -> bool {
+        self.tick.is_some()
+    }
+}
+
+/// How often a running counter repaints.
+const TICK: Duration = Duration::from_secs(1);
 
 /// `rows` grey bars of varied width standing in for a list that has not
 /// arrived yet.
@@ -81,4 +153,31 @@ pub fn skeleton_grid(rows: usize, columns: usize) -> impl IntoElement {
                     .child(if row == 0 { bar } else { bar.secondary() })
             }))
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_counter_waits_a_second_then_counts() {
+        assert_eq!(elapsed_label(Duration::from_millis(400)), None);
+        assert_eq!(
+            elapsed_label(Duration::from_millis(1200)).as_deref(),
+            Some("1 s")
+        );
+        assert_eq!(
+            elapsed_label(Duration::from_secs(59)).as_deref(),
+            Some("59 s")
+        );
+        assert_eq!(
+            elapsed_label(Duration::from_secs(185)).as_deref(),
+            Some("3 min 05 s")
+        );
+        assert_eq!(with_elapsed("Running…", None), "Running…");
+        assert_eq!(
+            with_elapsed("Running…", Some(Duration::from_secs(12))),
+            "Running… 12 s"
+        );
+    }
 }

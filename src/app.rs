@@ -144,6 +144,13 @@ impl TabContent {
             label.push_str(" · ");
             label.push_str(&database);
         }
+        if let Self::Session(session) = self
+            && let Some(mode) =
+                crate::ui::safety::badge_label(session.read(cx).connection().config.safety)
+        {
+            label.push_str(" · ");
+            label.push_str(mode);
+        }
         label.into()
     }
 
@@ -1078,6 +1085,14 @@ impl Workspace {
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .child(self.render_connection_menu(&session, cx)),
                     )
+                    // The connection's safety mode, beside its name, for any
+                    // mode but the default: from any tab of the session, a
+                    // read-only or auto-apply connection says so.
+                    .children(crate::ui::safety::safety_badge(
+                        "title-safety",
+                        session.read(cx).connection().config.safety,
+                        cx,
+                    ))
                     .child(
                         div()
                             .flex_none()
@@ -1276,6 +1291,18 @@ impl Render for Workspace {
         // on screen in the frame that asked for it; the kit's root hosts it
         // above this tree.
         self.take_value_dialog(window, cx);
+
+        // Each session hears whether it is the one shown, so a failure in a
+        // session behind another tab still raises a toast. Only a change is
+        // written, and nothing here asks for another frame.
+        for (index, tab) in self.tabs.iter().enumerate() {
+            if let TabContent::Session(session) = tab {
+                let in_front = index == self.active;
+                if session.read(cx).is_in_front_tab() != in_front {
+                    session.update(cx, |session, _| session.set_in_front(in_front));
+                }
+            }
+        }
 
         let body = match &self.tabs[self.active] {
             TabContent::Connect(welcome) => welcome.clone().into_any_element(),

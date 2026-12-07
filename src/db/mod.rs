@@ -99,8 +99,8 @@ pub use schema::{
     ColumnDef, ForeignKeyDef, IndexDef, RebuildSource, ReferentialAction, TableSchema,
 };
 pub use script::{
-    Blocker, Decision, OnFailure, ScriptFailure, ScriptMode, ScriptOutcome, ScriptRun, Step,
-    transaction_blocker,
+    Blocker, Decision, OnFailure, ScriptFailure, ScriptMode, ScriptOutcome, ScriptProgress,
+    ScriptRun, Step, transaction_blocker,
 };
 pub use server::{ConnectionInfo, QueryDigest};
 pub use sql::quote_identifier;

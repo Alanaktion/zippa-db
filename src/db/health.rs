@@ -104,6 +104,39 @@ pub fn describe(error: &anyhow::Error) -> String {
     parts.join(": ")
 }
 
+/// Which secret a refused sign-in was about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// The database server turned the password down: Postgres `28P01`,
+    /// MySQL error 1045.
+    Password,
+    /// The SSH host turned the password down.
+    Ssh,
+}
+
+/// Whether `error` is a sign-in refused for its secret, so asking for the
+/// secret again could get the user in, and which one.
+pub fn refused_secret(error: &anyhow::Error) -> Option<Refused> {
+    error.chain().find_map(|cause| {
+        if let Some(ssh) = cause.downcast_ref::<super::tunnel::SshRefused>() {
+            return ssh.asks_for_secret.then_some(Refused::Ssh);
+        }
+        let Some(sqlx::Error::Database(database)) = cause.downcast_ref::<sqlx::Error>() else {
+            return None;
+        };
+        if let Some(postgres) = database.try_downcast_ref::<sqlx::postgres::PgDatabaseError>() {
+            return (postgres.code() == "28P01").then_some(Refused::Password);
+        }
+        if let Some(mysql) = database.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>() {
+            return (mysql.number() == MYSQL_ACCESS_DENIED).then_some(Refused::Password);
+        }
+        None
+    })
+}
+
+/// MySQL's `ER_ACCESS_DENIED_ERROR`: wrong user or password.
+const MYSQL_ACCESS_DENIED: u16 = 1045;
+
 /// One server error: the message, then the engine's code in brackets.
 fn server_message(error: &dyn sqlx::error::DatabaseError) -> String {
     if let Some(postgres) = error.try_downcast_ref::<sqlx::postgres::PgDatabaseError>() {

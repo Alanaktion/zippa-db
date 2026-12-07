@@ -52,6 +52,7 @@ gpui_kit::assets::icon_assets!(
         SquareFunction,
         Zap,
         Lock,
+        ShieldCheck,
         ScrollText,
         Activity,
         SlidersHorizontal,

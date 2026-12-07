@@ -89,6 +89,8 @@ struct WidgetState {
     /// by editing or deleting the widget, or cancelling the refresh — is
     /// what keeps stale rows off the screen.
     token: u64,
+    /// When the run in flight started, for its `Running… 12 s`.
+    started: Option<std::time::Instant>,
 }
 
 impl WidgetState {
@@ -100,6 +102,7 @@ impl WidgetState {
             result: None,
             applied_limit: None,
             token: 0,
+            started: None,
         }
     }
 
@@ -121,6 +124,8 @@ struct Job {
 }
 
 pub(crate) struct DashboardView {
+    /// Repaints the widgets' running counters once a second while any runs.
+    clock: crate::ui::busy::ElapsedTicker,
     dashboard: Dashboard,
     connection: Arc<Connection>,
     engine: Engine,
@@ -175,6 +180,7 @@ impl DashboardView {
             next_id: dashboard_len,
             running: HashMap::new(),
             variables_dialog: None,
+            clock: Default::default(),
         }
     }
 
@@ -350,6 +356,7 @@ impl DashboardView {
             self.in_flight.insert(id);
             self.widgets[index].token = self.job;
             self.widgets[index].status = WidgetStatus::Running;
+            self.widgets[index].started = Some(std::time::Instant::now());
             return Some(Job {
                 id,
                 token: self.job,
@@ -808,6 +815,11 @@ fn widget_chart(result: &QueryResult, display: &WidgetDisplay) -> WidgetChart {
 
 impl Render for DashboardView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let running = self
+            .widgets
+            .iter()
+            .any(|widget| matches!(widget.status, WidgetStatus::Running));
+        self.clock.track(running, cx);
         v_flex()
             .id("dashboard-view")
             .size_full()
@@ -919,7 +931,12 @@ impl DashboardView {
                         .child("Waiting for another widget…")
                         .into_any_element()
                 } else {
-                    busy_label("Running…", cx.theme().muted_foreground).into_any_element()
+                    let elapsed = state.started.map(|started| started.elapsed());
+                    busy_label(
+                        crate::ui::busy::with_elapsed("Running…", elapsed),
+                        cx.theme().muted_foreground,
+                    )
+                    .into_any_element()
                 };
                 v_flex()
                     .flex_1()

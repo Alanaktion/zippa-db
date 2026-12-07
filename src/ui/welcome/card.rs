@@ -8,7 +8,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme, Disableable, Sizable, Size, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, Selectable, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, SharedString, div, px};
 use uuid::Uuid;
@@ -17,18 +17,22 @@ use crate::db::ConnectionConfig;
 use crate::ui::busy::busy_label;
 use crate::ui::{engine_color, engine_icon};
 
-use super::Welcome;
+use super::{CancelConnect, Welcome};
 
 /// Render one connection card. All of its commands run on `this`.
+///
+/// `highlighted` marks the card Enter in the search box connects to: a ring
+/// around it, two pixels wide, and the button's selected fill, so it is not
+/// told by one colour alone.
 pub(super) fn render_card(
     this: &Welcome,
     config: &ConnectionConfig,
+    highlighted: bool,
     cx: &mut Context<Welcome>,
 ) -> gpui_kit::AnyElement {
     let id = config.id;
     let connecting = this.is_connecting(&id);
     let name = config.display_name();
-    let engine = config.engine;
     let bar = config
         .color
         .map(|color| color.hsla(cx))
@@ -38,38 +42,77 @@ pub(super) fn render_card(
     // borrowing the list this card is rendered from.
     let connect = config.clone();
 
+    // The ring's outer pixel is this wrapper's padding, kept (transparent)
+    // on every card so the highlight moving does not shift the list.
+    let ring = cx.theme().ring;
     div()
         .id(SharedString::from(format!("card-{id}")))
-        .rounded_md()
-        .border_1()
-        .border_color(cx.theme().border)
-        .overflow_hidden()
+        .rounded_lg()
+        .p_px()
+        .when(highlighted, |this| this.bg(ring))
         .child(
-            h_flex()
-                .items_stretch()
-                // The connection's colour, four pixels down the leading edge.
-                .child(div().flex_none().w(px(4.)).bg(bar))
+            div()
+                .rounded_md()
+                .border_1()
+                .border_color(if highlighted { ring } else { cx.theme().border })
+                .bg(cx.theme().background)
+                .overflow_hidden()
                 .child(
-                    Button::new(SharedString::from(format!("connect-{id}")))
-                        .ghost()
-                        .flex_1()
-                        .min_w_0()
-                        // A fixed size would impose the button's own height and
-                        // clip the multi-line card; a custom size only adds a
-                        // little horizontal padding and lets the content set the
-                        // row's height.
-                        .with_size(Size::Size(px(0.)))
-                        .disabled(connecting)
-                        .accessibility_label(match config.color {
-                            Some(color) => format!("{name}, {}, {}", engine.label(), color.label()),
-                            None => format!("{name}, {}", engine.label()),
-                        })
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.connect_saved_with_confirmation(connect.clone(), window, cx)
-                        }))
-                        .child(card_body(config, connecting, cx)),
-                )
-                .child(h_flex().px_2().child(actions_button(id, &name, &weak))),
+                    h_flex()
+                        .items_stretch()
+                        // The connection's colour, four pixels down the leading edge.
+                        .child(div().flex_none().w(px(4.)).bg(bar))
+                        .child(
+                            Button::new(SharedString::from(format!("connect-{id}")))
+                                .ghost()
+                                .flex_1()
+                                .min_w_0()
+                                // A fixed size would impose the button's own height and
+                                // clip the multi-line card; a custom size only adds a
+                                // little horizontal padding and lets the content set the
+                                // row's height.
+                                .with_size(Size::Size(px(0.)))
+                                .selected(highlighted)
+                                .disabled(connecting)
+                                .accessibility_label(card_label(config))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.connect_saved_with_confirmation(
+                                        connect.clone(),
+                                        window,
+                                        cx,
+                                    )
+                                }))
+                                .child(card_body(config, connecting, cx)),
+                        )
+                        .child(
+                            h_flex()
+                                .px_2()
+                                .gap_1()
+                                // While it connects, the card offers to stop: an
+                                // unreachable host otherwise means waiting out the
+                                // network's own timeout.
+                                .when(connecting, |this| {
+                                    this.child(
+                                        Button::new(SharedString::from(format!("cancel-{id}")))
+                                            .outline()
+                                            .xsmall()
+                                            .label("Cancel")
+                                            .accessibility_label(format!(
+                                                "Cancel connecting to {name}"
+                                            ))
+                                            .tooltip_with_action(
+                                                "Stop connecting",
+                                                &CancelConnect,
+                                                Some("Welcome"),
+                                            )
+                                            .on_click(cx.listener(|this, _, _window, cx| {
+                                                this.cancel_connect(cx)
+                                            })),
+                                    )
+                                })
+                                .child(actions_button(id, &name, &weak)),
+                        ),
+                ),
         )
         .into_any_element()
 }
@@ -119,6 +162,11 @@ fn card_body(config: &ConnectionConfig, connecting: bool, cx: &App) -> impl Into
                                 .child(config.engine.label()),
                         ),
                 )
+                .children(crate::ui::safety::safety_badge(
+                    SharedString::from(format!("safety-{}", config.id)),
+                    config.safety,
+                    cx,
+                ))
                 .when_some(config.last_connected, |this, when| {
                     this.child(
                         div()
@@ -129,6 +177,21 @@ fn card_body(config: &ConnectionConfig, connecting: bool, cx: &App) -> impl Into
                     )
                 }),
         )
+}
+
+/// What a screen reader says for the card: the name, the engine, the
+/// colour's name and the safety mode, when they are set.
+pub(super) fn card_label(config: &ConnectionConfig) -> String {
+    let mut label = format!("{}, {}", config.display_name(), config.engine.label());
+    if let Some(color) = config.color {
+        label.push_str(", ");
+        label.push_str(color.label());
+    }
+    if let Some(mode) = crate::ui::safety::badge_label(config.safety) {
+        label.push_str(", ");
+        label.push_str(mode);
+    }
+    label
 }
 
 /// The trailing `…` menu: Edit, Duplicate, Delete.
