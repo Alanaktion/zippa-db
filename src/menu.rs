@@ -23,6 +23,7 @@ use gpui_kit::{App, Menu, MenuItem, OsAction, actions};
 use crate::app::{
     CloseConnection, NewConnection, NextConnection, OpenSqliteFile, PreviousConnection,
 };
+use crate::diagnostics::CopyDiagnostics;
 use crate::ui::agents::ToggleAgents;
 use crate::ui::data_grid::{
     ClearRowSelection, CopyValue, CopyWithHeaders, SelectAllRows, ViewCell,
@@ -206,7 +207,10 @@ fn menus() -> Vec<Menu> {
             MenuItem::action("Next Connection", NextConnection),
             MenuItem::action("Previous Connection", PreviousConnection),
         ]),
-        Menu::new("Help").items(vec![MenuItem::action("Keyboard Shortcuts", ShowShortcuts)]),
+        Menu::new("Help").items(vec![
+            MenuItem::action("Keyboard Shortcuts", ShowShortcuts),
+            MenuItem::action("Copy Diagnostics", CopyDiagnostics),
+        ]),
     ]);
     menus
 }
@@ -317,6 +321,7 @@ mod tests {
             ("Save as New Saved Query", TypeId::of::<SaveQueryAs>()),
             ("Edit Variables", TypeId::of::<EditVariables>()),
             ("Keyboard Shortcuts", TypeId::of::<ShowShortcuts>()),
+            ("Copy Diagnostics", TypeId::of::<CopyDiagnostics>()),
             ("Quit", TypeId::of::<Quit>()),
             ("Undo", TypeId::of::<Undo>()),
             ("Redo", TypeId::of::<Redo>()),

@@ -7,6 +7,7 @@ mod app;
 mod crash_log;
 mod dashboards;
 mod db;
+mod diagnostics;
 mod keymap;
 mod menu;
 mod saved_queries;

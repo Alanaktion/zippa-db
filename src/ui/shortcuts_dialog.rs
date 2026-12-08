@@ -31,6 +31,7 @@ const GROUPS: &[Group] = &[
             ("Search the schema", &["secondary-shift-o"]),
             ("Show or hide the sidebar", &["secondary-b"]),
             ("Settings", &["secondary-,"]),
+            ("Copy diagnostics", &["secondary-shift-/"]),
             (
                 "Close the settings window",
                 &["secondary-w", "alt-f4", "escape"],

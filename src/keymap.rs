@@ -9,6 +9,7 @@ use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, NoAction};
 use crate::app::{
     CloseConnection, NewConnection, NextConnection, OpenSqliteFile, PreviousConnection,
 };
+use crate::diagnostics::CopyDiagnostics;
 use crate::ui::agents::{ApproveWrite, RejectWrite, ToggleAgents};
 use crate::ui::create_database_dialog::CloseCreateDatabase;
 use crate::ui::data_grid::{
@@ -502,6 +503,8 @@ pub fn bind(cx: &mut App) {
         // Literally Ctrl on every OS, including macOS, where Cmd+/ is left to
         // whatever the focused control does with it.
         key(cx, "ctrl-/", ShowShortcuts, None),
+        // The help key: Cmd+? on a US layout, the same chord elsewhere.
+        key(cx, "secondary-shift-/", CopyDiagnostics, None),
         // The settings window is not a `Workspace`, so it gets its own close
         // keys; Alt+F4 is the Windows/Linux habit and harmless elsewhere.
         key(cx, "secondary-w", CloseSettings, Some("SettingsWindow")),

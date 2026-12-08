@@ -27,6 +27,7 @@ use gpui_kit::{
 };
 
 use crate::crash_log;
+use crate::diagnostics::CopyDiagnostics;
 use crate::menu::Quit;
 
 use crate::db::{Connection, TagColor, runtime, store};
@@ -283,9 +284,13 @@ impl Workspace {
     /// This needs the window's root layer, so it runs after the window is
     /// open, not during the build.
     pub(crate) fn report_crash(window: &mut Window, cx: &mut App) {
-        let Some(report) = crash_log::pending() else {
+        let Ok(Some(report)) = crash_log::pending() else {
             return;
         };
+        // Keep the sanitized metadata for Copy Diagnostics: both dialog
+        // buttons clear the log, and without this the command would
+        // report "No crash recorded." for the crash the user just saw.
+        crate::diagnostics::remember(&report);
         let summary = crash_log::summary(&report);
         let report = Rc::new(report);
         window.open_alert_dialog(cx, move |alert, _, _| {
@@ -862,6 +867,16 @@ impl Workspace {
         shortcuts_dialog::open(window, cx);
     }
 
+    fn on_copy_diagnostics(
+        &mut self,
+        _: &CopyDiagnostics,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.write_to_clipboard(ClipboardItem::new_string(crate::diagnostics::collect()));
+        crate::ui::notify_info(window, cx, "Copied diagnostics");
+    }
+
     fn on_close_connection(
         &mut self,
         _: &CloseConnection,
@@ -1326,6 +1341,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_close_connection))
             .on_action(cx.listener(Self::on_quit))
             .on_action(cx.listener(Self::on_show_shortcuts))
+            .on_action(cx.listener(Self::on_copy_diagnostics))
             .on_action(cx.listener(Self::on_next_connection))
             .on_action(cx.listener(Self::on_previous_connection))
             .on_action(cx.listener(Self::on_quick_switcher))
