@@ -19,8 +19,13 @@
 //! dialog's "Copy report" on the next launch after a crash; this command
 //! is for the general case, and it must never be the way a secret leaves
 //! the machine.
+//!
+//! The metadata also survives the startup dialog clearing the log:
+//! `report_crash` remembers the sanitized crashes first, so Copy
+//! Diagnostics still lists them for the rest of the session.
 
 use gpui_kit::actions;
+use std::sync::Mutex;
 
 actions!(zippa_db, [CopyDiagnostics]);
 
@@ -32,18 +37,66 @@ pub(crate) struct Crash {
     pub(crate) location: Option<String>,
 }
 
+/// Crashes remembered after the startup dialog clears the log: the
+/// dialog shows the report once and then forgets it, but Copy
+/// Diagnostics should still list the crash for the rest of the session.
+/// Only sanitized metadata is kept here — timestamp and source location,
+/// never the panic message or backtrace.
+static REMEMBERED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
+
+/// Remember the sanitized crashes in `report`, replacing whatever was
+/// remembered before. Call this before the report is cleared, so the
+/// metadata survives it.
+pub(crate) fn remember(report: &str) {
+    let crashes = parse_crashes(report);
+    *REMEMBERED.lock().unwrap_or_else(|error| error.into_inner()) = crashes;
+}
+
+fn remembered_crashes() -> Vec<Crash> {
+    REMEMBERED
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+}
+
+/// Forget remembered crashes. Tests only: the store is process-wide, so
+/// a test that remembers must not leak into the next one.
+#[cfg(test)]
+pub(crate) fn reset_remembered_for_test() {
+    *REMEMBERED.lock().unwrap_or_else(|error| error.into_inner()) = Vec::new();
+}
+
 /// The diagnostics text: version, platform, recent crashes.
+///
+/// The crashes are the remembered ones plus whatever the log still
+/// holds, deduplicated: the dialog remembers a report and then clears
+/// the log, so until a button is clicked the same crashes are in both
+/// places. When there is nothing to list, an unreadable log still says
+/// so instead of claiming no crash happened.
 pub(crate) fn collect() -> String {
-    let crashes = match crate::crash_log::pending() {
-        Ok(Some(report)) => Some(parse_crashes(&report)),
-        Ok(None) => None,
-        Err(_) => Some(Vec::new()),
+    let mut crashes = remembered_crashes();
+    let log_readable = match crate::crash_log::pending() {
+        Ok(Some(report)) => {
+            for crash in parse_crashes(&report) {
+                if !crashes.contains(&crash) {
+                    crashes.push(crash);
+                }
+            }
+            true
+        }
+        Ok(None) => true,
+        Err(_) => false,
+    };
+    let shown = if !crashes.is_empty() || !log_readable {
+        Some(crashes.as_slice())
+    } else {
+        None
     };
     render(
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,
-        crashes.as_deref(),
+        shown,
     )
 }
 
@@ -185,14 +238,29 @@ fn is_crash_timestamp(text: &str) -> bool {
         && bytes[19] == b' '
         && (bytes[20] == b'+' || bytes[20] == b'-')
         && bytes[23] == b':'
-        && [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 21, 22, 24, 25]
-            .iter()
-            .all(|&i| bytes[i].is_ascii_digit())
+        && [
+            0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 21, 22, 24, 25,
+        ]
+        .iter()
+        .all(|&i| bytes[i].is_ascii_digit())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Serializes the tests that go through `collect()`: the remembered
+    /// crashes are process-wide, so two of them running at once could
+    /// leak into each other.
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn scratch_config_dir() -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("zippa-db-diagnostics-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("could not create the scratch directory");
+        crate::db::store::set_config_dir_for_test(dir.clone());
+        dir
+    }
 
     const REPORT: &str = "\
 === Zippa DB crashed at 2026-12-07 10:15:22 +01:00 ===
@@ -298,6 +366,50 @@ stack backtrace:
         assert!(!is_crash_timestamp("pwned"));
         assert!(!is_crash_timestamp("2026-12-07 10:15:22"));
         assert!(!is_crash_timestamp("2026-12-07 10:15:22 +01:00 "));
+    }
+
+    #[test]
+    fn remembered_crashes_survive_the_log_being_cleared() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        reset_remembered_for_test();
+        let dir = scratch_config_dir();
+        std::fs::write(dir.join("crashes.log"), REPORT).expect("could not write the crash log");
+        let report = crate::crash_log::pending()
+            .expect("read should succeed")
+            .expect("the crash should be pending");
+        remember(&report);
+        crate::crash_log::clear();
+        assert_eq!(
+            crate::crash_log::pending().expect("read should succeed"),
+            None
+        );
+        let text = collect();
+        assert!(
+            text.contains("2026-12-07 10:15:22 +01:00, src/ui/session/mod.rs:412:9"),
+            "text was:\n{text}"
+        );
+        assert!(
+            text.contains("2026-12-06 09:02:11 +01:00, src/db/connection.rs:88:5"),
+            "text was:\n{text}"
+        );
+        reset_remembered_for_test();
+    }
+
+    #[test]
+    fn collect_reports_an_unreadable_log() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        reset_remembered_for_test();
+        let dir = scratch_config_dir();
+        // A directory in place of the file: reading it fails whatever
+        // user the test runs as, unlike a chmod-000 file under root.
+        std::fs::create_dir(dir.join("crashes.log")).expect("could not create the crash log");
+        let text = collect();
+        assert!(
+            text.contains("Crash log present but no crashes could be read."),
+            "text was:\n{text}"
+        );
+        assert!(!text.contains("No crash recorded."), "text was:\n{text}");
+        reset_remembered_for_test();
     }
 
     #[test]

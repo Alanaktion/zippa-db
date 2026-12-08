@@ -287,6 +287,10 @@ impl Workspace {
         let Ok(Some(report)) = crash_log::pending() else {
             return;
         };
+        // Keep the sanitized metadata for Copy Diagnostics: both dialog
+        // buttons clear the log, and without this the command would
+        // report "No crash recorded." for the crash the user just saw.
+        crate::diagnostics::remember(&report);
         let summary = crash_log::summary(&report);
         let report = Rc::new(report);
         window.open_alert_dialog(cx, move |alert, _, _| {
