@@ -34,7 +34,11 @@ pub(crate) struct Crash {
 
 /// The diagnostics text: version, platform, recent crashes.
 pub(crate) fn collect() -> String {
-    let crashes = crate::crash_log::pending().map(|report| parse_crashes(&report));
+    let crashes = match crate::crash_log::pending() {
+        Ok(Some(report)) => Some(parse_crashes(&report)),
+        Ok(None) => None,
+        Err(_) => Some(Vec::new()),
+    };
     render(
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,

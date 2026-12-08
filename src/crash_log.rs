@@ -28,9 +28,19 @@ pub(crate) fn install() {
 /// The recorded crash, if the last run left one behind. Showing it is the
 /// caller's job; call [`clear`] once it has been shown so it is not shown
 /// again.
-pub(crate) fn pending() -> Option<String> {
-    let text = std::fs::read_to_string(store::config_dir().ok()?.join(FILE_NAME)).ok()?;
-    (!text.trim().is_empty()).then_some(text)
+///
+/// Only a missing or empty log reads as no crash: a log that cannot be
+/// read is an error, so the caller can say so instead of claiming nothing
+/// happened.
+pub(crate) fn pending() -> Result<Option<String>, std::io::Error> {
+    let path = store::config_dir()
+        .map_err(|error| std::io::Error::other(crate::db::health::describe(&error)))?
+        .join(FILE_NAME);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Ok((!text.trim().is_empty()).then_some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Forget the recorded crash.
@@ -87,15 +97,17 @@ mod tests {
     #[test]
     fn pending_reads_and_clear_forgets() {
         let dir = scratch_config_dir();
-        assert_eq!(pending(), None);
+        assert_eq!(pending().expect("read should succeed"), None);
 
         std::fs::write(dir.join(FILE_NAME), "=== Zippa DB crashed at then ===\n")
             .expect("could not write the crash log");
-        let report = pending().expect("the crash should be pending");
+        let report = pending()
+            .expect("read should succeed")
+            .expect("the crash should be pending");
         assert_eq!(summary(&report), "=== Zippa DB crashed at then ===");
 
         clear();
-        assert_eq!(pending(), None);
+        assert_eq!(pending().expect("read should succeed"), None);
         assert!(!dir.join(FILE_NAME).exists());
     }
 
@@ -123,7 +135,9 @@ mod tests {
             panic!("the test crash");
         }));
 
-        let report = pending().expect("the panic should have been recorded");
+        let report = pending()
+            .expect("read should succeed")
+            .expect("the panic should have been recorded");
         assert!(report.contains("the test crash"), "report was:\n{report}");
         assert!(report.contains("location:"), "report was:\n{report}");
         clear();

@@ -284,7 +284,7 @@ impl Workspace {
     /// This needs the window's root layer, so it runs after the window is
     /// open, not during the build.
     pub(crate) fn report_crash(window: &mut Window, cx: &mut App) {
-        let Some(report) = crash_log::pending() else {
+        let Ok(Some(report)) = crash_log::pending() else {
             return;
         };
         let summary = crash_log::summary(&report);
