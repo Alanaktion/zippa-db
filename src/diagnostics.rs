@@ -91,10 +91,15 @@ fn parse_crashes(report: &str) -> Vec<Crash> {
     for line in report.lines() {
         // A header starts a new crash whatever state the previous block
         // left behind — the backtrace runs until the next header, so the
-        // check cannot live in one arm of the match below.
+        // check cannot live in one arm of the match below. The timestamp
+        // has to have the shape `crash_log::append` writes: a panic
+        // message is free-form text, so a multi-line message can contain
+        // a line shaped like a header, and only the timestamp's shape
+        // tells the two apart.
         if let Some(at) = line
             .strip_prefix("=== Zippa DB crashed at ")
             .and_then(|rest| rest.strip_suffix(" ==="))
+            .filter(|at| is_crash_timestamp(at))
         {
             if let Some(crash) = current.take() {
                 crashes.push(crash);
@@ -157,6 +162,28 @@ fn is_source_location(text: &str) -> bool {
         && line.bytes().all(|byte| byte.is_ascii_digit())
         && !col.is_empty()
         && col.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// Whether `text` has the shape of a timestamp [`crash_log::append`]
+/// writes (`2026-12-07 10:15:22 +01:00`).
+///
+/// The shape is the whole check: a fake header smuggled in through a
+/// multi-line panic message would have to carry a timestamp in this
+/// exact shape, and a timestamp is all it could smuggle in.
+fn is_crash_timestamp(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() == 26
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes[10] == b' '
+        && bytes[13] == b':'
+        && bytes[16] == b':'
+        && bytes[19] == b' '
+        && (bytes[20] == b'+' || bytes[20] == b'-')
+        && bytes[23] == b':'
+        && [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 21, 22, 24, 25]
+            .iter()
+            .all(|&i| bytes[i].is_ascii_digit())
 }
 
 #[cfg(test)]
@@ -232,6 +259,41 @@ stack backtrace:
         );
         let text = render("0.1.2", "macos", "aarch64", Some(&crashes));
         assert!(!text.contains("hunter2"), "text was:\n{text}");
+    }
+
+    #[test]
+    fn parse_rejects_a_fake_header_in_a_panic_message() {
+        // A multi-line panic message can carry a line shaped like a crash
+        // header; only the timestamp's shape tells it from a real one.
+        let report = "\
+=== Zippa DB crashed at 2026-12-07 10:15:22 +01:00 ===
+message: first line
+=== Zippa DB crashed at pwned ===
+location: /etc/passwd
+message: second line
+location: src/ui/session/mod.rs:412:9
+stack backtrace:
+";
+        let crashes = parse_crashes(report);
+        assert_eq!(crashes.len(), 1, "parsed: {crashes:?}");
+        assert_eq!(crashes[0].at, "2026-12-07 10:15:22 +01:00");
+        assert_eq!(
+            crashes[0].location.as_deref(),
+            Some("src/ui/session/mod.rs:412:9"),
+            "parsed: {crashes:?}"
+        );
+        let text = render("0.1.2", "macos", "aarch64", Some(&crashes));
+        assert!(!text.contains("pwned"), "text was:\n{text}");
+        assert!(!text.contains("/etc/passwd"), "text was:\n{text}");
+    }
+
+    #[test]
+    fn crash_timestamps_need_the_writers_shape() {
+        assert!(is_crash_timestamp("2026-12-07 10:15:22 +01:00"));
+        assert!(is_crash_timestamp("2026-12-07 10:15:22 -05:30"));
+        assert!(!is_crash_timestamp("pwned"));
+        assert!(!is_crash_timestamp("2026-12-07 10:15:22"));
+        assert!(!is_crash_timestamp("2026-12-07 10:15:22 +01:00 "));
     }
 
     #[test]
