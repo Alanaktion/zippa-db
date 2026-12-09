@@ -53,10 +53,46 @@ impl SchemaView {
         &mut self,
         index: usize,
         type_name: &str,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let id = self.columns[index].id;
-        self.set_type(id, type_name.to_string(), cx);
+        self.set_type(id, type_name.to_string(), window, cx);
+    }
+
+    /// Switch a row's type cell to the free-text input, the way the
+    /// dropdown's Custom… entry does.
+    pub(crate) fn enter_custom_type_for_test(&mut self, index: usize, cx: &mut Context<Self>) {
+        let id = self.columns[index].id;
+        self.set_custom_type(id, cx);
+    }
+
+    /// Type into a row's free-text type cell.
+    pub(crate) fn set_column_custom_type_for_test(
+        &mut self,
+        index: usize,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let input = self.columns[index].type_name.clone();
+        input.update(cx, |input, cx| {
+            input.set_value(value.to_string(), window, cx)
+        });
+    }
+
+    pub(crate) fn column_type_for_test(&self, index: usize, cx: &App) -> String {
+        self.columns[index].type_name.read(cx).value().to_string()
+    }
+
+    /// The type the snapshot would stage for a row: the loaded text
+    /// verbatim when untouched, the input's text once edited.
+    pub(crate) fn column_snapshot_type_for_test(&self, index: usize, cx: &App) -> String {
+        self.columns[index].snapshot(cx).type_name
+    }
+
+    pub(crate) fn column_type_is_custom_for_test(&self, index: usize) -> bool {
+        self.columns[index].custom_type
     }
 
     pub(crate) fn set_column_nullable_for_test(

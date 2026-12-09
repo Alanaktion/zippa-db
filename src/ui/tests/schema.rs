@@ -210,7 +210,7 @@ fn retyping_a_column_on_sqlite_rebuilds_the_table(cx: &mut TestAppContext) {
 
     view.downgrade()
         .update_in(cx, |view, window, cx| {
-            view.set_column_type_for_test(2, "TEXT", cx);
+            view.set_column_type_for_test(2, "TEXT", window, cx);
             view.preview_for_test(window, cx);
         })
         .unwrap();
@@ -881,7 +881,7 @@ fn a_rebuild_puts_the_indexes_triggers_and_views_back(cx: &mut TestAppContext) {
 
     view.downgrade()
         .update_in(cx, |view, window, cx| {
-            view.set_column_type_for_test(2, "TEXT", cx);
+            view.set_column_type_for_test(2, "TEXT", window, cx);
             view.preview_for_test(window, cx);
         })
         .unwrap();
@@ -937,7 +937,7 @@ fn a_rebuild_can_rename_and_retype_in_one_go(cx: &mut TestAppContext) {
     view.downgrade()
         .update_in(cx, |view, window, cx| {
             view.set_column_name_for_test(1, "full_name", window, cx);
-            view.set_column_type_for_test(2, "TEXT", cx);
+            view.set_column_type_for_test(2, "TEXT", window, cx);
             view.preview_for_test(window, cx);
         })
         .unwrap();
@@ -970,6 +970,169 @@ fn a_rebuild_can_rename_and_retype_in_one_go(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_custom_column_type_is_kept_verbatim_in_the_sqlite_rebuild(cx: &mut TestAppContext) {
+    let (database, _handle, view) = schema_view(cx);
+    cx.run_until_parked();
+
+    view.downgrade()
+        .update_in(cx, |view, window, cx| {
+            view.enter_custom_type_for_test(2, cx);
+            view.set_column_custom_type_for_test(2, "citext", window, cx);
+            view.preview_for_test(window, cx);
+        })
+        .unwrap();
+
+    assert!(view.read_with(cx, |view, _| view.pending_is_rebuild_for_test()));
+    let statements = view
+        .read_with(cx, |view, _| view.pending_statements_for_test())
+        .expect("a preview should be pending");
+    assert!(
+        statements
+            .iter()
+            .any(|statement| statement.contains("citext")),
+        "statements were: {statements:?}"
+    );
+
+    view.downgrade()
+        .update_in(cx, |view, _window, cx| view.apply_for_test(cx))
+        .unwrap();
+    cx.run_until_parked();
+
+    assert_eq!(
+        value(
+            &database,
+            "SELECT type FROM pragma_table_info('items') WHERE name = 'score'"
+        ),
+        Some("citext".to_string())
+    );
+}
+
+#[gpui_kit::test]
+fn a_column_loaded_with_an_unlisted_type_starts_in_custom_mode(cx: &mut TestAppContext) {
+    let (database, handle) = session_with_objects(cx);
+    run_external(
+        &database,
+        "CREATE TABLE labelled (id INTEGER PRIMARY KEY, tag citext)",
+    );
+
+    let object = DatabaseObject {
+        schema: None,
+        name: "labelled".into(),
+        kind: ObjectKind::Table,
+    };
+    handle
+        .update(cx, |session, window, cx| {
+            session.open_schema_for_test(&object, window, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    let view = handle
+        .update(cx, |session, _, cx| session.active_schema_view(cx))
+        .unwrap()
+        .expect("opening a table's structure should open a schema view");
+
+    assert!(
+        view.read_with(cx, |view, _| view.column_type_is_custom_for_test(1)),
+        "a citext column is not in the common list, so it should start custom"
+    );
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.column_type_for_test(1, cx)),
+        "citext"
+    );
+    assert!(
+        !view.read_with(cx, |view, _| view.column_type_is_custom_for_test(0)),
+        "an INTEGER column is in the list, so it should start as the dropdown"
+    );
+}
+
+#[gpui_kit::test]
+fn a_column_with_a_spaced_type_is_not_marked_changed(cx: &mut TestAppContext) {
+    let (_database, handle) = session_with_objects(cx);
+    run_external(
+        &_database,
+        "CREATE TABLE spaced (id INTEGER PRIMARY KEY, x \" text \")",
+    );
+
+    let object = DatabaseObject {
+        schema: None,
+        name: "spaced".into(),
+        kind: ObjectKind::Table,
+    };
+    handle
+        .update(cx, |session, window, cx| {
+            session.open_schema_for_test(&object, window, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    let view = handle
+        .update(cx, |session, _, cx| session.active_schema_view(cx))
+        .unwrap()
+        .expect("opening a table's structure should open a schema view");
+
+    // The snapshot keeps the loaded text verbatim, so the untouched
+    // column does not read as retyped.
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.column_snapshot_type_for_test(1, cx)),
+        " text "
+    );
+    view.downgrade()
+        .update_in(cx, |view, window, cx| {
+            view.preview_for_test(window, cx);
+        })
+        .unwrap();
+    assert!(
+        view.read_with(cx, |view, _| view.pending_statements_for_test())
+            .is_none(),
+        "an untouched column should stage no rebuild"
+    );
+}
+
+#[gpui_kit::test]
+fn a_column_with_a_tab_in_its_type_is_not_marked_changed(cx: &mut TestAppContext) {
+    let (_database, handle) = session_with_objects(cx);
+    run_external(
+        &_database,
+        "CREATE TABLE tabbed (id INTEGER PRIMARY KEY, x \"B\tLOB\")",
+    );
+
+    let object = DatabaseObject {
+        schema: None,
+        name: "tabbed".into(),
+        kind: ObjectKind::Table,
+    };
+    handle
+        .update(cx, |session, window, cx| {
+            session.open_schema_for_test(&object, window, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    let view = handle
+        .update(cx, |session, _, cx| session.active_schema_view(cx))
+        .unwrap()
+        .expect("opening a table's structure should open a schema view");
+
+    // The input deletes the tab on load, but the snapshot keeps the
+    // loaded text, so the untouched column does not read as retyped.
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.column_snapshot_type_for_test(1, cx)),
+        "B\tLOB"
+    );
+    view.downgrade()
+        .update_in(cx, |view, window, cx| {
+            view.preview_for_test(window, cx);
+        })
+        .unwrap();
+    assert!(
+        view.read_with(cx, |view, _| view.pending_statements_for_test())
+            .is_none(),
+        "an untouched column should stage no rebuild"
+    );
+}
+
+#[gpui_kit::test]
 fn a_table_with_a_check_constraint_cannot_be_rebuilt(cx: &mut TestAppContext) {
     let (database, handle) = session_with_objects(cx);
     run_external(
@@ -996,7 +1159,7 @@ fn a_table_with_a_check_constraint_cannot_be_rebuilt(cx: &mut TestAppContext) {
 
     view.downgrade()
         .update_in(cx, |view, window, cx| {
-            view.set_column_type_for_test(1, "TEXT", cx);
+            view.set_column_type_for_test(1, "TEXT", window, cx);
             view.preview_for_test(window, cx);
         })
         .unwrap();
@@ -1141,7 +1304,7 @@ fn a_new_table_previews_a_create_table_statement(cx: &mut TestAppContext) {
         .update_in(cx, |view, window, cx| {
             view.set_table_name_for_test("tags", window, cx);
             view.set_column_name_for_test(0, "id", window, cx);
-            view.set_column_type_for_test(0, "INTEGER", cx);
+            view.set_column_type_for_test(0, "INTEGER", window, cx);
             view.set_column_nullable_for_test(0, false, cx);
             view.add_column_for_test(window, cx);
             view.set_column_name_for_test(1, "label", window, cx);
@@ -1165,7 +1328,7 @@ fn a_new_table_inlines_its_primary_key_on_sqlite(cx: &mut TestAppContext) {
         .update_in(cx, |view, window, cx| {
             view.set_table_name_for_test("tags", window, cx);
             view.set_column_name_for_test(0, "id", window, cx);
-            view.set_column_type_for_test(0, "INTEGER", cx);
+            view.set_column_type_for_test(0, "INTEGER", window, cx);
             view.add_index_for_test(window, cx);
             view.set_index_name_for_test(0, "tags_pkey", window, cx);
             view.set_index_primary_key_for_test(0, true, cx);
@@ -1221,7 +1384,7 @@ fn a_new_table_applies_and_becomes_its_structure_tab(cx: &mut TestAppContext) {
         .update_in(cx, |view, window, cx| {
             view.set_table_name_for_test("tags", window, cx);
             view.set_column_name_for_test(0, "id", window, cx);
-            view.set_column_type_for_test(0, "INTEGER", cx);
+            view.set_column_type_for_test(0, "INTEGER", window, cx);
             view.add_column_for_test(window, cx);
             view.set_column_name_for_test(1, "label", window, cx);
             view.preview_for_test(window, cx);

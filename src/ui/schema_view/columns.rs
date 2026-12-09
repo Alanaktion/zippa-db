@@ -4,7 +4,7 @@ use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow};
 use gpui_kit::component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
@@ -45,9 +45,28 @@ impl SchemaView {
         cx.notify();
     }
 
-    pub(super) fn set_type(&mut self, id: usize, type_name: String, cx: &mut Context<Self>) {
+    pub(super) fn set_type(
+        &mut self,
+        id: usize,
+        type_name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self.columns.iter().position(|column| column.id == id) else {
+            return;
+        };
+        let input = self.columns[index].type_name.clone();
+        input.update(cx, |input, cx| input.set_value(type_name, window, cx));
+        self.columns[index].custom_type = false;
+        self.pending = None;
+        cx.notify();
+    }
+
+    /// Switch a row's type cell to the free-text input, keeping whatever
+    /// type it already has so the user edits from there.
+    pub(super) fn set_custom_type(&mut self, id: usize, cx: &mut Context<Self>) {
         if let Some(column) = self.columns.iter_mut().find(|column| column.id == id) {
-            column.type_name = type_name;
+            column.custom_type = true;
         }
         self.pending = None;
         cx.notify();
@@ -61,16 +80,84 @@ impl SchemaView {
         cx.notify();
     }
 
+    /// The type dropdown's items: the engine's common types, then a Custom…
+    /// entry that swaps the cell to a text input. Picking a listed type
+    /// also takes the cell back out of custom mode.
+    fn type_menu(
+        &self,
+        id: usize,
+        current: String,
+        include_custom: bool,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + use<> {
+        let engine = self.connection.config.engine;
+        let weak = cx.entity().downgrade();
+        move |mut menu, _window, _cx| {
+            for candidate in sql::common_types(engine) {
+                let candidate = candidate.to_string();
+                let weak = weak.clone();
+                let checked = candidate == current;
+                menu = menu.item(
+                    PopupMenuItem::new(candidate.clone())
+                        .checked(checked)
+                        .on_click(move |_, window, cx| {
+                            if let Some(view) = weak.upgrade() {
+                                let candidate = candidate.clone();
+                                view.update(cx, |view, cx| {
+                                    view.set_type(id, candidate, window, cx)
+                                });
+                            }
+                        }),
+                );
+            }
+            if include_custom {
+                let weak = weak.clone();
+                menu = menu
+                    .separator()
+                    .item(
+                        PopupMenuItem::new("Custom…").on_click(move |_, _window, cx| {
+                            if let Some(view) = weak.upgrade() {
+                                view.update(cx, |view, cx| view.set_custom_type(id, cx));
+                            }
+                        }),
+                    );
+            }
+            menu
+        }
+    }
+
     fn render_type_picker(
         &self,
         column: &EditableColumn,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let id = column.id;
-        let current = column.type_name.clone();
-        let engine = self.connection.config.engine;
+        let current = column.type_name.read(cx).value().to_string();
         let editable = self.is_editable();
-        let weak = cx.entity().downgrade();
+
+        if column.custom_type {
+            // Free text, with the same dropdown on a caret beside it to get
+            // back to the list.
+            return h_flex()
+                .gap_1()
+                .child(
+                    Input::new(&column.type_name)
+                        .id(SharedString::from(format!("column-type-{id}")))
+                        .xsmall()
+                        .min_w_0()
+                        .readonly(!editable || column.dropped),
+                )
+                .child(
+                    Button::new(("column-type-menu", id))
+                        .ghost()
+                        .xsmall()
+                        .accessibility_label("Choose a column type")
+                        .dropdown_caret(true)
+                        .disabled(!editable)
+                        .dropdown_menu(self.type_menu(id, current, false, cx)),
+                )
+                .into_any_element();
+        }
 
         Button::new(("column-type", id))
             .outline()
@@ -79,24 +166,8 @@ impl SchemaView {
             .label(current.clone())
             .dropdown_caret(true)
             .disabled(!editable)
-            .dropdown_menu(move |mut menu, _window, _cx| {
-                for candidate in sql::common_types(engine) {
-                    let candidate = candidate.to_string();
-                    let weak = weak.clone();
-                    let checked = candidate == current;
-                    menu = menu.item(
-                        PopupMenuItem::new(candidate.clone())
-                            .checked(checked)
-                            .on_click(move |_, _window, cx| {
-                                if let Some(view) = weak.upgrade() {
-                                    let candidate = candidate.clone();
-                                    view.update(cx, |view, cx| view.set_type(id, candidate, cx));
-                                }
-                            }),
-                    );
-                }
-                menu
-            })
+            .dropdown_menu(self.type_menu(id, current, true, cx))
+            .into_any_element()
     }
 
     /// The heading row the columns table's header and every body row share.
