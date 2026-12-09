@@ -1047,6 +1047,92 @@ fn a_column_loaded_with_an_unlisted_type_starts_in_custom_mode(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn a_column_with_a_spaced_type_is_not_marked_changed(cx: &mut TestAppContext) {
+    let (_database, handle) = session_with_objects(cx);
+    run_external(
+        &_database,
+        "CREATE TABLE spaced (id INTEGER PRIMARY KEY, x \" text \")",
+    );
+
+    let object = DatabaseObject {
+        schema: None,
+        name: "spaced".into(),
+        kind: ObjectKind::Table,
+    };
+    handle
+        .update(cx, |session, window, cx| {
+            session.open_schema_for_test(&object, window, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    let view = handle
+        .update(cx, |session, _, cx| session.active_schema_view(cx))
+        .unwrap()
+        .expect("opening a table's structure should open a schema view");
+
+    // The snapshot keeps the loaded text verbatim, so the untouched
+    // column does not read as retyped.
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.column_snapshot_type_for_test(1, cx)),
+        " text "
+    );
+    view.downgrade()
+        .update_in(cx, |view, window, cx| {
+            view.preview_for_test(window, cx);
+        })
+        .unwrap();
+    assert!(
+        view.read_with(cx, |view, _| view.pending_statements_for_test())
+            .is_none(),
+        "an untouched column should stage no rebuild"
+    );
+}
+
+#[gpui_kit::test]
+fn a_column_with_a_tab_in_its_type_is_not_marked_changed(cx: &mut TestAppContext) {
+    let (_database, handle) = session_with_objects(cx);
+    run_external(
+        &_database,
+        "CREATE TABLE tabbed (id INTEGER PRIMARY KEY, x \"B\tLOB\")",
+    );
+
+    let object = DatabaseObject {
+        schema: None,
+        name: "tabbed".into(),
+        kind: ObjectKind::Table,
+    };
+    handle
+        .update(cx, |session, window, cx| {
+            session.open_schema_for_test(&object, window, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    let view = handle
+        .update(cx, |session, _, cx| session.active_schema_view(cx))
+        .unwrap()
+        .expect("opening a table's structure should open a schema view");
+
+    // The input deletes the tab on load, but the snapshot keeps the
+    // loaded text, so the untouched column does not read as retyped.
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.column_snapshot_type_for_test(1, cx)),
+        "B\tLOB"
+    );
+    view.downgrade()
+        .update_in(cx, |view, window, cx| {
+            view.preview_for_test(window, cx);
+        })
+        .unwrap();
+    assert!(
+        view.read_with(cx, |view, _| view.pending_statements_for_test())
+            .is_none(),
+        "an untouched column should stage no rebuild"
+    );
+}
+
+#[gpui_kit::test]
 fn a_table_with_a_check_constraint_cannot_be_rebuilt(cx: &mut TestAppContext) {
     let (database, handle) = session_with_objects(cx);
     run_external(

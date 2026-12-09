@@ -101,12 +101,39 @@ impl EditableColumn {
         ColumnEdit {
             original: self.original.clone(),
             name: self.name.read(cx).value().trim().to_string(),
-            type_name: self.type_name.read(cx).value().trim().to_string(),
+            type_name: self.snapshot_type(cx),
             nullable: self.nullable,
             default: (!default.is_empty()).then_some(default),
             dropped: self.dropped,
         }
     }
+
+    /// The type to stage: the loaded text verbatim when the user has not
+    /// changed it, the input's text otherwise.
+    ///
+    /// The input is lossy — a single-line `InputState` deletes tabs and
+    /// line breaks on load and on edit, and the snapshot trims — so
+    /// comparing the input's value with the loaded text directly would
+    /// mark an untouched column retyped whenever its type carries
+    /// surrounding spaces, tabs, or line breaks (SQLite keeps those in
+    /// the declared type). Two spellings that agree after the input's own
+    /// normalization are the same type as far as the editor can tell, so
+    /// the loaded text wins and no spurious rebuild is staged.
+    fn snapshot_type(&self, cx: &App) -> String {
+        let input = self.type_name.read(cx).value().trim().to_string();
+        match &self.original {
+            Some(original) if type_as_edited(&input) == type_as_edited(&original.type_name) => {
+                original.type_name.clone()
+            }
+            _ => input,
+        }
+    }
+}
+
+/// What a single-line input keeps of a type name: tabs and line breaks
+/// are deleted on load and on edit, and the snapshot trims the rest.
+fn type_as_edited(type_name: &str) -> String {
+    type_name.replace(['\n', '\r', '\t'], "").trim().to_string()
 }
 
 /// One index row: a whole index added or a whole one dropped, never

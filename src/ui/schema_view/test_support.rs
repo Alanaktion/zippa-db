@@ -85,6 +85,12 @@ impl SchemaView {
         self.columns[index].type_name.read(cx).value().to_string()
     }
 
+    /// The type the snapshot would stage for a row: the loaded text
+    /// verbatim when untouched, the input's text once edited.
+    pub(crate) fn column_snapshot_type_for_test(&self, index: usize, cx: &App) -> String {
+        self.columns[index].snapshot(cx).type_name
+    }
+
     pub(crate) fn column_type_is_custom_for_test(&self, index: usize) -> bool {
         self.columns[index].custom_type
     }
