@@ -53,9 +53,39 @@ actions!(
         OpenSqliteFile,
         CloseConnection,
         NextConnection,
-        PreviousConnection
+        PreviousConnection,
+        MoveConnectionLeft,
+        MoveConnectionRight
     ]
 );
+
+/// A connection tab being dragged along the bar to a new place. Named by the
+/// entity its tab holds rather than by index, so a drop is resolved against
+/// the bar as it is when the button is released.
+#[derive(Clone)]
+struct DraggedConnectionTab {
+    tab: EntityId,
+    title: SharedString,
+}
+
+impl Render for DraggedConnectionTab {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("dragged-connection-tab")
+            .cursor_grabbing()
+            .px_3()
+            .py_1()
+            .max_w(px(240.))
+            .truncate()
+            .text_sm()
+            .border_1()
+            .border_color(cx.theme().border)
+            .rounded(cx.theme().radius)
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(self.title.clone())
+    }
+}
 
 /// What a tab holds: the connection manager, or a connection that is open.
 enum TabContent {
@@ -64,6 +94,14 @@ enum TabContent {
 }
 
 impl TabContent {
+    /// The entity this tab shows, which stays the same while the tab moves.
+    fn entity_id(&self) -> EntityId {
+        match self {
+            Self::Connect(welcome) => welcome.entity_id(),
+            Self::Session(session) => session.entity_id(),
+        }
+    }
+
     fn title(&self, cx: &App) -> SharedString {
         match self {
             Self::Connect(_) => "New connection".into(),
@@ -197,7 +235,14 @@ impl TabContent {
                         .child(database)
                 });
 
-                v_flex().min_w_0().child(name).children(database)
+                // The tab's inner height is fixed in pixels by the kit, so
+                // zoomed in, two lines no longer fit: the database moves up
+                // beside the name instead.
+                if settings::Settings::global(cx).zoom > settings::DEFAULT_ZOOM {
+                    h_flex().gap_2().min_w_0().child(name).children(database)
+                } else {
+                    v_flex().min_w_0().child(name).children(database)
+                }
             }
         };
 
@@ -976,6 +1021,53 @@ impl Workspace {
         self.activate_tab(next as usize, window, cx);
     }
 
+    fn on_move_connection_left(
+        &mut self,
+        _: &MoveConnectionLeft,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(to) = self.active.checked_sub(1) {
+            self.move_tab(self.active, to, cx);
+        }
+    }
+
+    fn on_move_connection_right(
+        &mut self,
+        _: &MoveConnectionRight,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_tab(self.active, self.active + 1, cx);
+    }
+
+    /// Move the tab at `from` so it sits at `to`, the others closing up
+    /// behind it. The tab that was showing stays the one showing, wherever
+    /// it ends up, and the new order is what the next launch restores.
+    fn move_tab(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        if from == to || from >= self.tabs.len() || to >= self.tabs.len() {
+            return;
+        }
+
+        let active = self.tabs[self.active].entity_id();
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        self.active = self
+            .tabs
+            .iter()
+            .position(|tab| tab.entity_id() == active)
+            .unwrap_or(to);
+        self.save_state(cx);
+        cx.notify();
+    }
+
+    /// A dragged tab let go over the tab at `to`.
+    fn drop_tab(&mut self, dragged: &DraggedConnectionTab, to: usize, cx: &mut Context<Self>) {
+        if let Some(from) = self.tab_of(|tab| tab.entity_id() == dragged.tab) {
+            self.move_tab(from, to, cx);
+        }
+    }
+
     fn render_tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let workspace = cx.entity().downgrade();
 
@@ -993,6 +1085,11 @@ impl Workspace {
             .children(self.tabs.iter().enumerate().map(|(index, tab)| {
                 let close_button = workspace.clone();
                 let middle_click = workspace.clone();
+                let drop = workspace.clone();
+                let dragged = DraggedConnectionTab {
+                    tab: tab.entity_id(),
+                    title: tab.title(cx),
+                };
 
                 Tab::new()
                     .aria_label(tab.aria_label(cx))
@@ -1003,6 +1100,19 @@ impl Workspace {
                     // The engine icon and both lines are drawn by `content`, so
                     // the tab carries no label of its own.
                     .child(tab.content(cx))
+                    // Dragged along the bar to reorder, as in a browser; the
+                    // keyboard does the same through Move Connection Left /
+                    // Right.
+                    .on_drag(dragged, |dragged, _offset, _window, cx| {
+                        cx.new(|_| dragged.clone())
+                    })
+                    .drag_over::<DraggedConnectionTab>(|style, _, _, cx| {
+                        style.bg(cx.theme().tokens.drop_target)
+                    })
+                    .on_drop(move |dragged: &DraggedConnectionTab, _window, cx| {
+                        drop.update(cx, |this, cx| this.drop_tab(dragged, index, cx))
+                            .ok();
+                    })
                     // Middle-click closes, the way it does in a browser.
                     .on_mouse_down(MouseButton::Middle, move |_, window, cx| {
                         if let Some(workspace) = middle_click.upgrade() {
@@ -1344,6 +1454,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_copy_diagnostics))
             .on_action(cx.listener(Self::on_next_connection))
             .on_action(cx.listener(Self::on_previous_connection))
+            .on_action(cx.listener(Self::on_move_connection_left))
+            .on_action(cx.listener(Self::on_move_connection_right))
             .on_action(cx.listener(Self::on_quick_switcher))
             .on_action(cx.listener(Self::on_search_schema))
             .bg(cx.theme().background)
@@ -1409,6 +1521,16 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.open_connect_tab(window, cx);
+    }
+
+    /// Drop the tab at `from` on the tab at `to`, as a drag along the bar
+    /// does.
+    pub(crate) fn drop_tab_for_test(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let dragged = DraggedConnectionTab {
+            tab: self.tabs[from].entity_id(),
+            title: self.tabs[from].title(cx),
+        };
+        self.drop_tab(&dragged, to, cx);
     }
 
     pub(crate) fn active_for_test(&self) -> usize {

@@ -48,6 +48,8 @@ pub(super) struct ResultDelegate {
     /// would be about.
     pub(super) focused_row: Option<usize>,
     pub(super) font: SharedString,
+    /// The grid's text size, zoom included (`settings::grid_font_size`).
+    pub(super) text_size: Pixels,
     pub(super) sorting: Sorting,
     /// Column the rows are sorted by, for the header arrow. Held by name, so
     /// it survives a result whose columns moved.
@@ -216,12 +218,12 @@ impl TableDelegate for ResultDelegate {
         self.rows()
     }
 
-    fn column(&self, col_ix: usize, _: &App) -> Column {
+    fn column(&self, col_ix: usize, cx: &App) -> Column {
         let Some(data_ix) = self.data_column(col_ix) else {
             // Picking rows is not a value, so its column neither sorts nor
-            // resizes.
+            // resizes. The box is sized in rems, so the column follows zoom.
             return Column::new("", "")
-                .width(px(PICK_WIDTH))
+                .width(px(PICK_WIDTH * Settings::global(cx).zoom_factor()))
                 .resizable(false)
                 .p_0();
         };
@@ -414,7 +416,8 @@ impl TableDelegate for ResultDelegate {
                         .xsmall()
                         .appearance(false)
                         .bordered(false)
-                        .font_family(self.font.clone()),
+                        .font_family(self.font.clone())
+                        .text_size(self.text_size),
                 )
                 .into_any_element();
         }
@@ -430,7 +433,7 @@ impl TableDelegate for ResultDelegate {
             // The gap keeps a right-aligned number off the next column's text.
             .when(numeric, |cell| cell.text_right().pr_2())
             .font_family(self.font.clone())
-            .text_xs();
+            .text_size(self.text_size);
         let deleted = self.is_deleted(row_ix);
         let cell = if deleted {
             // A deleted row is going whatever its cells hold, so the value is

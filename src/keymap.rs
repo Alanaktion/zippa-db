@@ -7,7 +7,8 @@ use gpui_kit::base::input::Paste;
 use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, NoAction};
 
 use crate::app::{
-    CloseConnection, NewConnection, NextConnection, OpenSqliteFile, PreviousConnection,
+    CloseConnection, MoveConnectionLeft, MoveConnectionRight, NewConnection, NextConnection,
+    OpenSqliteFile, PreviousConnection,
 };
 use crate::diagnostics::CopyDiagnostics;
 use crate::ui::agents::{ApproveWrite, RejectWrite, ToggleAgents};
@@ -29,7 +30,7 @@ use crate::ui::session::{
     OpenServerVariables, OpenUserManagement, PreviousTab, QuickSwitcher, Reconnect, Refresh,
     SaveFile, SaveFileAs, SaveQuery, SearchSchema, ToggleSidebar, UploadFile,
 };
-use crate::ui::settings_window::{CloseSettings, OpenSettings};
+use crate::ui::settings_window::{CloseSettings, OpenSettings, ResetZoom, ZoomIn, ZoomOut};
 use crate::ui::shortcuts_dialog::ShowShortcuts;
 use crate::ui::table_view::{
     ApplyEdits, CancelEdit, DeleteRows, DiscardEdits, EditCell, FirstPage, InsertRow, LastPage,
@@ -368,6 +369,20 @@ pub fn bind(cx: &mut App) {
             PreviousConnection,
             Some("Workspace"),
         ),
+        // Moving the connection tab itself, the browser's keys for moving a
+        // tab; a tab can also be dragged along the bar.
+        key(
+            cx,
+            "ctrl-shift-pageup",
+            MoveConnectionLeft,
+            Some("Workspace"),
+        ),
+        key(
+            cx,
+            "ctrl-shift-pagedown",
+            MoveConnectionRight,
+            Some("Workspace"),
+        ),
         // The editor's own `Input` context leaves these free, so binding them
         // at the session — which owns the tabs and their files — is enough.
         key(cx, "secondary-o", OpenFile, Some("Session")),
@@ -500,6 +515,12 @@ pub fn bind(cx: &mut App) {
         // No context: the settings belong to the app, not to a screen, and the
         // handler for it is registered on the app itself.
         key(cx, "secondary-,", OpenSettings, None),
+        // Zoom is a setting too, scaling every window at once. `=` is the
+        // unshifted `+`, so both answer, as in a browser.
+        key(cx, "secondary-=", ZoomIn, None),
+        key(cx, "secondary-+", ZoomIn, None),
+        key(cx, "secondary--", ZoomOut, None),
+        key(cx, "secondary-0", ResetZoom, None),
         // Literally Ctrl on every OS, including macOS, where Cmd+/ is left to
         // whatever the focused control does with it.
         key(cx, "ctrl-/", ShowShortcuts, None),

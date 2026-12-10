@@ -26,8 +26,13 @@ const MAX_COLUMN_WIDTH: f32 = 420.;
 /// Width of the placeholder shown for SQL `NULL`.
 const NULL_WIDTH: usize = 4;
 
-/// Size every column from its header and the first [`SAMPLE_ROWS`] values.
-pub(super) fn measure_columns(result: &QueryResult) -> Vec<Pixels> {
+/// The grid text size [`CHARACTER_WIDTH`] was measured at.
+const MEASURED_AT: f32 = 12.;
+
+/// Size every column from its header and the first [`SAMPLE_ROWS`] values,
+/// for text drawn at `text_size`.
+pub(super) fn measure_columns(result: &QueryResult, text_size: Pixels) -> Vec<Pixels> {
+    let scale = text_size.as_f32() / MEASURED_AT;
     result
         .columns
         .iter()
@@ -44,8 +49,10 @@ pub(super) fn measure_columns(result: &QueryResult) -> Vec<Pixels> {
                 characters = characters.max(width);
             }
 
-            let width = characters as f32 * CHARACTER_WIDTH + CELL_PADDING;
-            px(width.clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH))
+            // The padding scales too: part of it is in rems, which zoom
+            // scales along with the text.
+            let width = (characters as f32 * CHARACTER_WIDTH + CELL_PADDING) * scale;
+            px(width.clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH * scale.max(1.)))
         })
         .collect()
 }
@@ -79,6 +86,10 @@ pub(super) fn widen_for_marks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn measure_columns_default(result: &QueryResult) -> Vec<Pixels> {
+        measure_columns(result, px(MEASURED_AT))
+    }
 
     #[test]
     fn a_marked_header_is_widened_for_its_marks() {
@@ -117,20 +128,21 @@ mod tests {
 
     #[test]
     fn narrow_columns_get_the_minimum_width() {
-        let widths = measure_columns(&result(&["id"], vec![vec![Some("1")], vec![Some("2")]]));
+        let widths =
+            measure_columns_default(&result(&["id"], vec![vec![Some("1")], vec![Some("2")]]));
         assert_eq!(widths, [px(MIN_COLUMN_WIDTH)]);
     }
 
     #[test]
     fn wide_values_are_capped() {
         let long = "x".repeat(500);
-        let widths = measure_columns(&result(&["blob"], vec![vec![Some(long.as_str())]]));
+        let widths = measure_columns_default(&result(&["blob"], vec![vec![Some(long.as_str())]]));
         assert_eq!(widths, [px(MAX_COLUMN_WIDTH)]);
     }
 
     #[test]
     fn width_follows_the_longest_sampled_value() {
-        let widths = measure_columns(&result(
+        let widths = measure_columns_default(&result(
             &["name"],
             vec![
                 vec![Some("ada")],
@@ -145,7 +157,7 @@ mod tests {
 
     #[test]
     fn the_header_widens_a_column_of_short_values() {
-        let widths = measure_columns(&result(
+        let widths = measure_columns_default(&result(
             &["a_column_with_a_long_name"],
             vec![vec![Some("1")]],
         ));
@@ -161,7 +173,7 @@ mod tests {
         let mut rows: Vec<Vec<Option<&str>>> = vec![vec![Some(sampled)]; SAMPLE_ROWS];
         rows.push(vec![Some(long.as_str())]);
 
-        let widths = measure_columns(&result(&["value"], rows));
+        let widths = measure_columns_default(&result(&["value"], rows));
         assert_eq!(
             widths,
             [px(sampled.len() as f32 * CHARACTER_WIDTH + CELL_PADDING)],

@@ -128,7 +128,8 @@ impl SchemaView {
                     .flex_1()
                     .min_h_0()
                     .readonly(true)
-                    .font_family(crate::settings::editor_font(cx)),
+                    .font_family(crate::settings::editor_font(cx))
+                    .text_size(crate::settings::editor_font_size(cx)),
             )
             .into_any_element()
     }

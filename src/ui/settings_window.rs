@@ -31,7 +31,10 @@ use crate::db::agent::presets::{self, CustomProvider, ProviderKey, Resolved};
 use crate::db::history::{self, Keep};
 use crate::settings::{self, Appearance, CompletionKey, Settings};
 
-actions!(zippa_db, [OpenSettings, CloseSettings]);
+actions!(
+    zippa_db,
+    [OpenSettings, CloseSettings, ZoomIn, ZoomOut, ResetZoom]
+);
 
 const WINDOW_SIZE: (f32, f32) = (860., 620.);
 
@@ -45,9 +48,13 @@ struct OpenWindow(Option<WindowHandle<Root>>);
 
 impl Global for OpenWindow {}
 
-/// Make `OpenSettings` work wherever the keystroke is pressed.
+/// Make `OpenSettings` and the zoom keys work wherever the keystroke is
+/// pressed: zoom is a setting, and applies to every window at once.
 pub fn init(cx: &mut App) {
     cx.on_action(|_: &OpenSettings, cx| open(cx));
+    cx.on_action(|_: &ZoomIn, cx| settings::zoom_in(cx));
+    cx.on_action(|_: &ZoomOut, cx| settings::zoom_out(cx));
+    cx.on_action(|_: &ResetZoom, cx| settings::reset_zoom(cx));
 }
 
 /// Show the settings window, raising the one already open.
@@ -156,20 +163,56 @@ fn appearance_page(cx: &App) -> SettingPage {
                 .item(theme_item(ThemeMode::Dark, cx)),
         )
         .group(
+            SettingGroup::new().title("Zoom").item(
+                SettingItem::new(
+                    "Zoom",
+                    SettingField::dropdown(
+                        settings::ZOOM_LEVELS
+                            .map(|level| (level.to_string().into(), format!("{level}%").into()))
+                            .to_vec(),
+                        |cx| Settings::global(cx).zoom.to_string().into(),
+                        |value, cx| {
+                            settings::update(cx, |settings| {
+                                settings.zoom = value.parse().unwrap_or(settings::DEFAULT_ZOOM)
+                            })
+                        },
+                    )
+                    .default_value(settings::DEFAULT_ZOOM.to_string()),
+                )
+                .description("Scales every window. View › Zoom In and Zoom Out step through these."),
+            ),
+        )
+        .group(
             SettingGroup::new()
                 .title("Fonts")
+                .description("Sizes are at 100% zoom; zoom scales them too.")
                 .item(font_item(
                     "SQL editor",
                     |settings| settings.editor_font.clone(),
                     |settings, family| settings.editor_font = family,
                     cx,
                 ))
+                .item(font_size_item(
+                    "SQL editor size",
+                    settings::DEFAULT_EDITOR_FONT_SIZE,
+                    |settings| settings.editor_font_size,
+                    |settings, size| settings.editor_font_size = size,
+                ))
                 .item(font_item(
                     "Result grid",
                     |settings| settings.grid_font.clone(),
                     |settings, family| settings.grid_font = family,
                     cx,
-                )),
+                ))
+                .item(
+                    font_size_item(
+                        "Result grid size",
+                        settings::DEFAULT_GRID_FONT_SIZE,
+                        |settings| settings.grid_font_size,
+                        |settings, size| settings.grid_font_size = size,
+                    )
+                    .description("Rows grow and shrink with the text."),
+                ),
         )
         .group(
             SettingGroup::new()
@@ -900,6 +943,32 @@ fn theme_item(mode: ThemeMode, cx: &App) -> SettingItem {
                 })
             },
         ),
+    )
+}
+
+/// A font size in points, held to the range the setting allows.
+fn font_size_item(
+    title: &'static str,
+    default: u16,
+    chosen: fn(&Settings) -> u16,
+    set: fn(&mut Settings, u16),
+) -> SettingItem {
+    SettingItem::new(
+        title,
+        SettingField::number_input(
+            NumberFieldOptions {
+                min: f64::from(settings::MIN_FONT_SIZE),
+                max: f64::from(settings::MAX_FONT_SIZE),
+                step: 1.,
+            },
+            move |cx| f64::from(chosen(Settings::global(cx))),
+            move |value, cx| {
+                let size =
+                    (value.round() as u16).clamp(settings::MIN_FONT_SIZE, settings::MAX_FONT_SIZE);
+                settings::update(cx, |settings| set(settings, size))
+            },
+        )
+        .default_value(f64::from(default)),
     )
 }
 
