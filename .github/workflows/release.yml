@@ -78,6 +78,19 @@ jobs:
       - name: Build
         run: cargo build --release
 
+      # cargo-packager downloads AppRun with mode 0764 (0744 after the runner's
+      # umask) and copies it into the AppDir, and appimagetool's continuous
+      # build now refuses an AppRun that others cannot execute. It only
+      # downloads tools that are missing, so put AppRun there first with 0755.
+      - name: AppImage AppRun
+        if: runner.os == 'Linux'
+        run: |
+          tools="$HOME/.cache/.cargo-packager/AppImage"
+          mkdir -p "$tools"
+          curl -fsSL --retry 3 -o "$tools/AppRun-x86_64" \
+            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          chmod 0755 "$tools/AppRun-x86_64"
+
       - name: Package
         env:
           # linuxdeploy runs inside CI without FUSE access, and its bundled
