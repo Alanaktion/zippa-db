@@ -250,6 +250,26 @@ pub(crate) fn primary_key_sql(table: &str) -> String {
     )
 }
 
+/// Primary key columns of `table` in `schema` — the current database when
+/// `None` — in key order.
+pub(crate) fn primary_key_in_sql(schema: Option<&str>, table: &str) -> String {
+    let schema = match schema {
+        Some(schema) => quote_literal_for(Engine::MySql, schema),
+        None => "DATABASE()".to_string(),
+    };
+    format!(
+        "SELECT kcu.column_name FROM information_schema.table_constraints tc \
+         JOIN information_schema.key_column_usage kcu \
+         ON kcu.constraint_name = tc.constraint_name \
+         AND kcu.table_schema = tc.table_schema \
+         AND kcu.table_name = tc.table_name \
+         WHERE tc.constraint_type = 'PRIMARY KEY' \
+         AND tc.table_schema = {schema} AND tc.table_name = {} \
+         ORDER BY kcu.ordinal_position",
+        quote_literal_for(Engine::MySql, table)
+    )
+}
+
 /// InnoDB's row estimate for a table in the current database, from its
 /// statistics; `NULL` for a view.
 pub(crate) fn estimated_rows_sql(table: &str) -> String {

@@ -10,7 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::{ActiveTheme, Disableable, Selectable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, ClipboardItem, Context, div};
+use gpui_kit::{App, ClipboardItem, Context, div, relative};
 
 use crate::db::ObjectKind;
 use crate::ui::sql_file;
@@ -128,7 +128,11 @@ impl SchemaView {
                     .flex_1()
                     .min_h_0()
                     .readonly(true)
-                    .font_family(crate::settings::editor_font(cx)),
+                    .font_family(crate::settings::editor_font(cx))
+                    .text_size(crate::settings::editor_font_size(cx))
+                    // The input's own 1.25rem line would overlap a larger
+                    // size; this is the same 20px at the default 13px.
+                    .line_height(relative(20. / 13.)),
             )
             .into_any_element()
     }

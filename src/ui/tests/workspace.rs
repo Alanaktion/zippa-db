@@ -169,6 +169,87 @@ fn switching_connections_leaves_each_session_where_it_was(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+fn the_move_keys_reorder_the_connection_tabs(cx: &mut TestAppContext) {
+    let handle = workspace(cx);
+    let first = connect(cx, &handle);
+    new_connection(cx, &handle);
+    let second = connect(cx, &handle);
+    new_connection(cx, &handle);
+    let third = connect(cx, &handle);
+    let names = |connections: [&TempDatabase; 3]| {
+        connections.map(|connection| connection.config().display_name())
+    };
+    assert_eq!(titles(cx, &handle), names([&first, &second, &third]));
+    assert_eq!(active(cx, &handle), 2);
+
+    let press = |cx: &mut TestAppContext, keys: &str| {
+        cx.update_window(handle.window.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+            window.press(keys, cx);
+        })
+        .unwrap();
+    };
+
+    press(cx, "ctrl-shift-pageup");
+    assert_eq!(
+        titles(cx, &handle),
+        names([&first, &third, &second]),
+        "the active tab should move one place left"
+    );
+    assert_eq!(active(cx, &handle), 1, "and stay the active one");
+
+    press(cx, "ctrl-shift-pageup");
+    press(cx, "ctrl-shift-pageup");
+    assert_eq!(
+        titles(cx, &handle),
+        names([&third, &first, &second]),
+        "the first place is as far left as a tab goes"
+    );
+    assert_eq!(active(cx, &handle), 0);
+
+    press(cx, "ctrl-shift-pagedown");
+    assert_eq!(titles(cx, &handle), names([&first, &third, &second]));
+    assert_eq!(active(cx, &handle), 1);
+
+    // The saved state follows the bar, so the next launch restores this
+    // order with the same tab in front.
+    let state = handle
+        .update(cx, |workspace, _, cx| workspace.state_for_test(cx))
+        .unwrap();
+    assert_eq!(state.sessions.len(), 3);
+    assert_eq!(state.active, 1);
+}
+
+#[gpui_kit::test]
+fn a_tab_dropped_on_another_takes_its_place(cx: &mut TestAppContext) {
+    let handle = workspace(cx);
+    let first = connect(cx, &handle);
+    new_connection(cx, &handle);
+    let second = connect(cx, &handle);
+    new_connection(cx, &handle);
+    let third = connect(cx, &handle);
+
+    // The first tab dropped on the last: it goes to the end, the others
+    // closing up, and the tab in front stays in front.
+    handle
+        .update(cx, |workspace, _, cx| workspace.drop_tab_for_test(0, 2, cx))
+        .unwrap();
+    assert_eq!(
+        titles(cx, &handle),
+        [
+            second.config().display_name(),
+            third.config().display_name(),
+            first.config().display_name()
+        ]
+    );
+    assert_eq!(
+        active(cx, &handle),
+        1,
+        "the third connection is still in front"
+    );
+}
+
+#[gpui_kit::test]
 fn closing_a_connection_tab_leaves_the_others(cx: &mut TestAppContext) {
     let handle = workspace(cx);
     let _first = connect(cx, &handle);

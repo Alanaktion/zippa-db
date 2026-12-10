@@ -126,7 +126,7 @@ fn discarding_reverts_staged_edits_without_writing(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn discarding_several_rows_asks_first_and_command_z_does_not_discard(cx: &mut TestAppContext) {
+fn discarding_several_rows_asks_first_and_command_z_undoes_only_one(cx: &mut TestAppContext) {
     let (database, handle, view) = table_view(cx);
     cx.run_until_parked();
 
@@ -134,9 +134,13 @@ fn discarding_several_rows_asks_first_and_command_z_does_not_discard(cx: &mut Te
     stage_cell(cx, &view, 1, 1, "second");
     let grid = view.read_with(cx, |view, _| view.grid_for_test());
 
-    // ⌘Z is undo everywhere else; it must not throw a table's edits away.
+    // ⌘Z takes back the last edit, as it does everywhere else; it does not
+    // throw a table's edits away. Redo puts it back.
     focus_grid(cx, &view);
     press(cx, handle, "secondary-z");
+    cx.run_until_parked();
+    assert_eq!(grid.read_with(cx, |grid, cx| grid.staged(cx).len()), 1);
+    press(cx, handle, "secondary-shift-z");
     cx.run_until_parked();
     assert_eq!(grid.read_with(cx, |grid, cx| grid.staged(cx).len()), 2);
 
@@ -682,4 +686,148 @@ fn duplicating_a_row_stages_a_new_row_without_its_key(cx: &mut TestAppContext) {
     press(cx, handle, "secondary-s");
     cx.run_until_parked();
     assert_eq!(runtime::block_on(sheet_of(&database)).len(), 3);
+}
+
+#[gpui_kit::test]
+fn undo_and_redo_step_through_staged_edits(cx: &mut TestAppContext) {
+    let (database, handle, view) = table_view(cx);
+    cx.run_until_parked();
+
+    stage_cell(cx, &view, 0, 1, "first");
+    stage_cell(cx, &view, 1, 1, "second");
+    focus_grid(cx, &view);
+    let grid = view.read_with(cx, |view, _| view.grid_for_test());
+
+    press(cx, handle, "secondary-z");
+    cx.run_until_parked();
+    grid.read_with(cx, |grid, cx| {
+        assert_eq!(grid.cell_for_test(0, 1, cx), Some("first".into()));
+        assert_eq!(
+            grid.cell_for_test(1, 1, cx),
+            None,
+            "the second edit is undone"
+        );
+        assert_eq!(grid.pending(cx), 1);
+        assert!(grid.can_redo());
+    });
+
+    press(cx, handle, "secondary-z");
+    cx.run_until_parked();
+    grid.read_with(cx, |grid, cx| {
+        assert_eq!(grid.pending(cx), 0, "both edits are undone");
+        assert_eq!(grid.cell_for_test(0, 1, cx), Some("alpha".into()));
+        assert!(!grid.can_undo());
+    });
+
+    press(cx, handle, "secondary-shift-z");
+    cx.run_until_parked();
+    grid.read_with(cx, |grid, cx| {
+        assert_eq!(grid.cell_for_test(0, 1, cx), Some("first".into()));
+        assert_eq!(grid.pending(cx), 1, "redo puts the first edit back");
+    });
+
+    // Nothing reaches the server either way.
+    assert_eq!(
+        runtime::block_on(name_of(&database, 1)),
+        Some("alpha".to_string())
+    );
+}
+
+#[gpui_kit::test]
+fn undo_brings_back_deleted_and_new_rows(cx: &mut TestAppContext) {
+    let (_database, handle, view) = table_view(cx);
+    cx.run_until_parked();
+    let grid = view.read_with(cx, |view, _| view.grid_for_test());
+
+    grid.update(cx, |grid, cx| {
+        grid.pick_row_for_test(0, cx);
+        grid.delete_selected(cx);
+        grid.add_draft(cx);
+    });
+    grid.read_with(cx, |grid, cx| {
+        assert_eq!(grid.pending_counts(cx), (0, 1, 1))
+    });
+
+    focus_grid(cx, &view);
+    press(cx, handle, "secondary-z");
+    cx.run_until_parked();
+    grid.read_with(cx, |grid, cx| {
+        assert_eq!(grid.pending_counts(cx), (0, 0, 1), "the new row is gone");
+        assert_eq!(grid.row_count_for_test(cx), 2);
+    });
+
+    press(cx, handle, "secondary-z");
+    cx.run_until_parked();
+    grid.read_with(cx, |grid, cx| {
+        assert_eq!(
+            grid.pending_counts(cx),
+            (0, 0, 0),
+            "the row is no longer deleted"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn undo_never_reaches_past_a_write(cx: &mut TestAppContext) {
+    let (database, handle, view) = table_view(cx);
+    cx.run_until_parked();
+
+    stage_cell(cx, &view, 0, 1, "written");
+    focus_grid(cx, &view);
+    press(cx, handle, "secondary-s");
+    cx.run_until_parked();
+
+    let grid = view.read_with(cx, |view, _| view.grid_for_test());
+    assert!(!grid.read_with(cx, |grid, _| grid.can_undo()));
+    press(cx, handle, "secondary-z");
+    cx.run_until_parked();
+    grid.read_with(cx, |grid, cx| {
+        assert_eq!(grid.cell_for_test(0, 1, cx), Some("written".into()));
+        assert_eq!(grid.pending(cx), 0);
+    });
+    assert_eq!(
+        runtime::block_on(name_of(&database, 1)),
+        Some("written".to_string())
+    );
+}
+
+#[gpui_kit::test]
+fn undoing_a_discard_restores_the_edits(cx: &mut TestAppContext) {
+    let (_database, handle, view) = table_view(cx);
+    cx.run_until_parked();
+
+    stage_cell(cx, &view, 0, 1, "kept after all");
+    focus_grid(cx, &view);
+    press(cx, handle, "secondary-alt-z");
+    cx.run_until_parked();
+    press(cx, handle, "secondary-z");
+    cx.run_until_parked();
+
+    let grid = view.read_with(cx, |view, _| view.grid_for_test());
+    grid.read_with(cx, |grid, cx| {
+        assert_eq!(grid.cell_for_test(0, 1, cx), Some("kept after all".into()));
+    });
+}
+
+#[gpui_kit::test]
+fn undo_drops_a_write_waiting_on_its_question(cx: &mut TestAppContext) {
+    let (database, handle, view) = table_view_with_safety(cx, SafetyMode::ConfirmWrites);
+    cx.run_until_parked();
+
+    stage_cell(cx, &view, 0, 1, "unconfirmed");
+    focus_grid(cx, &view);
+    press(cx, handle, "secondary-s");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.confirming_for_test().is_some()));
+
+    press(cx, handle, "secondary-z");
+    cx.run_until_parked();
+    assert!(
+        !view.read_with(cx, |view, _| view.confirming_for_test().is_some()),
+        "the question was about edits undo took back"
+    );
+    assert_eq!(
+        runtime::block_on(name_of(&database, 1)),
+        Some("alpha".to_string())
+    );
 }

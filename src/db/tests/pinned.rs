@@ -314,3 +314,63 @@ async fn pinned_connections_are_capped_per_connection() {
     drop((pins, one_more));
     connection.close().await;
 }
+
+/// A result write is all or nothing: one failing statement leaves nothing
+/// of the batch behind, so Apply can be tried again without repeating a row.
+#[tokio::test]
+async fn a_failed_result_write_leaves_nothing_written() {
+    let database = TempDatabase::new().await;
+    let connection = shared(&database).await;
+    let pinned = PinnedConnection::new(connection.clone());
+
+    let batch = || {
+        vec![
+            (
+                "INSERT INTO items VALUES (3, 'gamma', 3.0, NULL)".to_string(),
+                Vec::new(),
+            ),
+            // The key is taken.
+            (
+                "INSERT INTO items VALUES (1, 'again', 1.0, NULL)".to_string(),
+                Vec::new(),
+            ),
+        ]
+    };
+
+    assert!(pinned.write_rows(batch()).await.is_err());
+    assert_eq!(pinned.state(), TxnState::Idle);
+    assert_eq!(
+        item_count(&connection).await,
+        "2",
+        "the first insert is gone too"
+    );
+
+    // Inside the tab's own transaction only the batch is undone.
+    pinned.run_query_with("BEGIN", &[]).await.expect("begin");
+    pinned
+        .run_query_with("INSERT INTO items VALUES (4, 'delta', 4.0, NULL)", &[])
+        .await
+        .expect("insert");
+    assert!(pinned.write_rows(batch()).await.is_err());
+    assert_eq!(
+        pinned.state(),
+        TxnState::Open,
+        "the tab's transaction stays"
+    );
+    let inside = pinned
+        .run_query_with("SELECT COUNT(*) FROM items", &[])
+        .await
+        .expect("count");
+    assert_eq!(
+        inside.rows[0][0].as_deref(),
+        Some("3"),
+        "the tab's own insert stays"
+    );
+    pinned
+        .run_query_with("ROLLBACK", &[])
+        .await
+        .expect("rollback");
+
+    drop(pinned);
+    connection.close().await;
+}

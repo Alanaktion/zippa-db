@@ -16,9 +16,9 @@
 use gpui_kit::component::table::ColumnSort;
 
 use crate::db::query::{Cell, QueryResult, is_blob_type};
+use crate::db::row_write::{self, Assignment, KeyPart};
 use crate::db::{
-    Engine, RowKey, binary_placeholder, keyword_literal, placeholder, qualified_name,
-    quote_identifier, text_type, typed_placeholder,
+    Engine, RowKey, placeholder, qualified_name, quote_identifier, text_type, typed_placeholder,
 };
 use crate::ui::data_grid::StagedRow;
 use crate::ui::filter_bar::{FilterSpec, Operator};
@@ -240,7 +240,7 @@ impl TableView {
 
     /// How a row is addressed in a write: the left-hand side, the type to cast
     /// the parameter to, and the value itself.
-    fn key_for(&self, row: usize, cx: &gpui_kit::App) -> Option<Vec<(String, String, Cell)>> {
+    fn key_for(&self, row: usize, cx: &gpui_kit::App) -> Option<Vec<KeyPart>> {
         let engine = self.connection.config.engine;
         match self.row_key.as_ref()? {
             RowKey::Columns(columns) => {
@@ -249,28 +249,35 @@ impl TableView {
                     .iter()
                     .map(|column| {
                         let index = self.columns.iter().position(|name| name == column)?;
-                        let value = loaded.get(index)?.clone();
                         // A NULL key would never match with `=`, and a key
                         // column should not be NULL in the first place.
-                        value.as_ref()?;
-                        Some((
-                            quote_identifier(column, engine),
-                            self.column_types.get(index).cloned().unwrap_or_default(),
+                        let value = loaded.get(index)?.clone()?;
+                        Some(KeyPart {
+                            left: quote_identifier(column, engine),
+                            type_name: self.column_types.get(index).cloned().unwrap_or_default(),
                             value,
-                        ))
+                        })
                     })
                     .collect()
             }
             RowKey::RowId(id) => {
-                let value = self.key_values.get(row)?.clone();
-                value.as_ref()?;
-                Some(vec![(
-                    id.to_string(),
-                    self.key_type.clone().unwrap_or_default(),
+                let value = self.key_values.get(row)?.clone()?;
+                Some(vec![KeyPart {
+                    left: id.to_string(),
+                    type_name: self.key_type.clone().unwrap_or_default(),
                     value,
-                )])
+                }])
             }
             RowKey::Unavailable(_) => None,
+        }
+    }
+
+    /// Result column `index` as a column the write sets to `value`.
+    fn assignment(&self, index: usize, value: &Cell) -> Assignment {
+        Assignment {
+            column: self.columns.get(index).cloned().unwrap_or_default(),
+            type_name: self.column_types.get(index).cloned().unwrap_or_default(),
+            value: value.clone(),
         }
     }
 
@@ -280,109 +287,22 @@ impl TableView {
         staged: &StagedRow,
         cx: &gpui_kit::App,
     ) -> Option<(String, Vec<Cell>)> {
-        if staged.cells.is_empty() {
-            return None;
-        }
-        let engine = self.connection.config.engine;
         let key = self.key_for(staged.row, cx)?;
-
-        let mut params: Vec<Cell> = Vec::with_capacity(staged.cells.len() + key.len());
-
-        let assignments: Vec<String> = staged
+        let set: Vec<Assignment> = staged
             .cells
             .iter()
-            .map(|(column, value)| {
-                let name = self.columns.get(*column).cloned().unwrap_or_default();
-                // A recognized keyword is pasted as written: bound as a
-                // parameter, a driver would quote it as text instead of
-                // evaluating it.
-                if let Some(keyword) = value.as_deref().and_then(keyword_literal) {
-                    return format!("{} = {keyword}", quote_identifier(&name, engine));
-                }
-                params.push(value.clone());
-                let type_name = self.column_types.get(*column).cloned().unwrap_or_default();
-                // A staged value on a blob column is hex from the value
-                // dialog — the only path that can stage one, since binary
-                // columns cannot be typed into — so it is decoded on the
-                // way in rather than stored as the hex characters.
-                let value_placeholder = if is_blob_type(&type_name) {
-                    binary_placeholder(engine, params.len())
-                } else {
-                    typed_placeholder(engine, params.len(), &type_name)
-                };
-                format!(
-                    "{} = {}",
-                    quote_identifier(&name, engine),
-                    value_placeholder
-                )
-            })
+            .map(|(column, value)| self.assignment(*column, value))
             .collect();
-
-        let conditions: Vec<String> = key
-            .into_iter()
-            .map(|(left, type_name, value)| {
-                params.push(value);
-                format!(
-                    "{left} = {}",
-                    typed_placeholder(engine, params.len(), &type_name)
-                )
-            })
-            .collect();
-
-        Some((
-            format!(
-                "update {} set {} where {}",
-                self.target(),
-                assignments.join(", "),
-                conditions.join(" and ")
-            ),
-            params,
-        ))
+        row_write::update(self.connection.config.engine, &self.target(), &set, &key)
     }
 
     /// The `INSERT` for one row being built by hand, and its values.
-    ///
-    /// Columns nobody typed into are left out, so the server fills them in
-    /// itself: leaving them out is the only way to get a default or a
-    /// generated key.
     pub(super) fn insert_statement(&self, cells: &[(usize, Cell)]) -> Option<(String, Vec<Cell>)> {
-        if cells.is_empty() {
-            return None;
-        }
-
-        let engine = self.connection.config.engine;
-        let mut params: Vec<Cell> = Vec::with_capacity(cells.len());
-        let mut columns = Vec::with_capacity(cells.len());
-        let mut values = Vec::with_capacity(cells.len());
-
-        for (column, value) in cells {
-            let name = self.columns.get(*column).cloned().unwrap_or_default();
-            if name.is_empty() {
-                return None;
-            }
-            columns.push(quote_identifier(&name, engine));
-
-            // A recognized keyword is pasted as written: bound as a
-            // parameter, a driver would quote it as text instead of
-            // evaluating it.
-            if let Some(keyword) = value.as_deref().and_then(keyword_literal) {
-                values.push(keyword.to_string());
-                continue;
-            }
-            let type_name = self.column_types.get(*column).cloned().unwrap_or_default();
-            params.push(value.clone());
-            values.push(typed_placeholder(engine, params.len(), &type_name));
-        }
-
-        Some((
-            format!(
-                "insert into {} ({}) values ({})",
-                self.target(),
-                columns.join(", "),
-                values.join(", ")
-            ),
-            params,
-        ))
+        let cells: Vec<Assignment> = cells
+            .iter()
+            .map(|(column, value)| self.assignment(*column, value))
+            .collect();
+        row_write::insert(self.connection.config.engine, &self.target(), &cells)
     }
 
     /// The statement to re-read one binary cell's raw bytes, for the value
@@ -396,20 +316,8 @@ impl TableView {
     ) -> Option<(String, Vec<Cell>)> {
         let engine = self.connection.config.engine;
         let key = self.key_for(row, cx)?;
-
         let mut params: Vec<Cell> = Vec::with_capacity(key.len());
-        let conditions: Vec<String> = key
-            .into_iter()
-            .enumerate()
-            .map(|(index, (left, type_name, value))| {
-                params.push(value);
-                format!(
-                    "{left} = {}",
-                    typed_placeholder(engine, index + 1, &type_name)
-                )
-            })
-            .collect();
-
+        let conditions = row_write::key_conditions(engine, &key, &mut params);
         Some((
             format!(
                 "select {} from {} where {}",
@@ -427,30 +335,8 @@ impl TableView {
         row: usize,
         cx: &gpui_kit::App,
     ) -> Option<(String, Vec<Cell>)> {
-        let engine = self.connection.config.engine;
         let key = self.key_for(row, cx)?;
-
-        let mut params: Vec<Cell> = Vec::with_capacity(key.len());
-        let conditions: Vec<String> = key
-            .into_iter()
-            .enumerate()
-            .map(|(index, (left, type_name, value))| {
-                params.push(value);
-                format!(
-                    "{left} = {}",
-                    typed_placeholder(engine, index + 1, &type_name)
-                )
-            })
-            .collect();
-
-        Some((
-            format!(
-                "delete from {} where {}",
-                self.target(),
-                conditions.join(" and ")
-            ),
-            params,
-        ))
+        row_write::delete(self.connection.config.engine, &self.target(), &key)
     }
 
     /// Whether a staged row changes a column the write addresses it by.

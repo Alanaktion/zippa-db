@@ -24,6 +24,7 @@ pub mod process_list;
 pub mod query_digest;
 pub mod query_editor;
 pub mod quick_switcher;
+pub mod result_edits;
 pub mod safety;
 pub mod schema_search;
 pub mod schema_view;

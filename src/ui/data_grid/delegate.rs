@@ -18,13 +18,13 @@ use gpui_kit::component::{ActiveTheme, Icon, Sizable, Size, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Context, Div, Entity, Focusable as _, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent,
-    Pixels, SharedString, Stateful, Window, div, px,
+    Pixels, SharedString, Stateful, Window, div, px, relative,
 };
 
 use crate::db::Engine;
 use crate::db::export::Format;
 use crate::db::query::{self, Cell, QueryResult};
-use crate::settings::Settings;
+use crate::settings::{self, Settings};
 
 use super::layout::MIN_COLUMN_WIDTH;
 
@@ -48,6 +48,8 @@ pub(super) struct ResultDelegate {
     /// would be about.
     pub(super) focused_row: Option<usize>,
     pub(super) font: SharedString,
+    /// The grid's text size, zoom included (`settings::grid_font_size`).
+    pub(super) text_size: Pixels,
     pub(super) sorting: Sorting,
     /// Column the rows are sorted by, for the header arrow. Held by name, so
     /// it survives a result whose columns moved.
@@ -58,6 +60,14 @@ pub(super) struct ResultDelegate {
     pub(super) edits: HashMap<(usize, usize), Cell>,
     /// Whether the owner can write this result back at all.
     pub(super) editable: bool,
+    /// Whether rows can be added and deleted, not only typed into. A query
+    /// result joined from several tables edits one table's columns in place
+    /// but has no one row to add or take away.
+    pub(super) rows_editable: bool,
+    /// Columns of an editable result that cannot be typed into, by result
+    /// index, with the reason the header's tooltip gives: another table's
+    /// column, or a computed one.
+    pub(super) read_only_columns: HashMap<usize, String>,
     /// Rows picked out for a row-level action, in display coordinates. This
     /// is the grid's own selection, separate from the table's selected cell.
     pub(super) rows_selected: HashSet<usize>,
@@ -216,12 +226,12 @@ impl TableDelegate for ResultDelegate {
         self.rows()
     }
 
-    fn column(&self, col_ix: usize, _: &App) -> Column {
+    fn column(&self, col_ix: usize, cx: &App) -> Column {
         let Some(data_ix) = self.data_column(col_ix) else {
             // Picking rows is not a value, so its column neither sorts nor
-            // resizes.
+            // resizes. The box is sized in rems, so the column follows zoom.
             return Column::new("", "")
-                .width(px(PICK_WIDTH))
+                .width(px(PICK_WIDTH * Settings::global(cx).zoom_factor()))
                 .resizable(false)
                 .p_0();
         };
@@ -403,6 +413,14 @@ impl TableDelegate for ResultDelegate {
             // The table paints its selected-cell tint over this, so the editor
             // carries its own background to stay readable underneath it.
             let pad = cell_padding();
+            // The kit's `xsmall` box is 1.25rem tall with a 1.25rem line,
+            // which holds the default size at any zoom. A larger grid size
+            // would clip in it, so then the line follows the text and the
+            // box fills the row.
+            let default = px(f32::from(settings::DEFAULT_GRID_FONT_SIZE))
+                * Settings::global(cx).zoom_factor();
+            let enlarged = self.text_size > default;
+            let row = settings::grid_row_height(self.text_size);
             return div()
                 .size_full()
                 .px(pad.left)
@@ -414,7 +432,13 @@ impl TableDelegate for ResultDelegate {
                         .xsmall()
                         .appearance(false)
                         .bordered(false)
-                        .font_family(self.font.clone()),
+                        .font_family(self.font.clone())
+                        .text_size(self.text_size)
+                        .when(enlarged, |input| {
+                            input
+                                .line_height(relative(1.25))
+                                .h(row - pad.top - pad.bottom)
+                        }),
                 )
                 .into_any_element();
         }
@@ -430,7 +454,7 @@ impl TableDelegate for ResultDelegate {
             // The gap keeps a right-aligned number off the next column's text.
             .when(numeric, |cell| cell.text_right().pr_2())
             .font_family(self.font.clone())
-            .text_xs();
+            .text_size(self.text_size);
         let deleted = self.is_deleted(row_ix);
         let cell = if deleted {
             // A deleted row is going whatever its cells hold, so the value is
@@ -532,7 +556,21 @@ impl TableDelegate for ResultDelegate {
             let text = super::header_text(&name, &type_name, info);
             let primary_key = info.is_some_and(|info| info.primary_key);
             let foreign_key = info.is_some_and(|info| info.references.is_some());
-            let tooltip = text.tooltip;
+            // In a result that can be edited, a column that cannot says so
+            // with a mark and in words, rather than only by refusing a
+            // double click.
+            let read_only = self
+                .editable
+                .then(|| self.read_only_columns.get(&data_ix))
+                .flatten();
+            let label = match read_only {
+                Some(_) => format!("{}, read-only", text.label),
+                None => text.label,
+            };
+            let tooltip = match read_only {
+                Some(reason) => format!("{}\n{reason}", text.tooltip),
+                None => text.tooltip,
+            };
             let muted = cx.theme().muted_foreground;
             // The table leaves room for the sort icon on the right itself.
             let pad = cell_padding();
@@ -546,7 +584,7 @@ impl TableDelegate for ResultDelegate {
                 .when(self.is_numeric_column(data_ix), |header| {
                     header.justify_end()
                 })
-                .aria_label(text.label)
+                .aria_label(label)
                 .aria_description(tooltip.clone())
                 .when(primary_key, |header| {
                     header.child(
@@ -559,6 +597,14 @@ impl TableDelegate for ResultDelegate {
                 .when(foreign_key, |header| {
                     header.child(
                         Icon::new(IconName::Link)
+                            .xsmall()
+                            .flex_none()
+                            .text_color(muted),
+                    )
+                })
+                .when(read_only.is_some(), |header| {
+                    header.child(
+                        Icon::new(IconName::Lock)
                             .xsmall()
                             .flex_none()
                             .text_color(muted),
@@ -840,6 +886,24 @@ impl ResultDelegate {
             return menu;
         }
 
+        // Taking a row's typed changes back without discarding the rest of
+        // the tab's. Only cells change, so a result that offers no new rows
+        // or deletions (a join) still offers it.
+        let menu = if self.row_has_edits(row_ix) {
+            let report = self.command_reporter();
+            menu.separator().item(
+                PopupMenuItem::new("Revert row changes").on_click(move |_, window, cx| {
+                    report(MenuCommand::RevertRow(row_ix), window, cx)
+                }),
+            )
+        } else {
+            menu
+        };
+
+        if !self.rows_editable {
+            return menu;
+        }
+
         // A draft row has nothing on the server to delete, so the menu drops
         // the row itself instead.
         if let Some(draft) = self.draft(row_ix) {
@@ -864,24 +928,17 @@ impl ResultDelegate {
         // A copy of the row to finish by hand, beside the row it came from.
         let menu = {
             let report = self.command_reporter();
-            menu.separator().item(
+            let menu = if self.row_has_edits(row_ix) {
+                menu
+            } else {
+                menu.separator()
+            };
+            menu.item(
                 PopupMenuItem::new("Duplicate row").on_click(move |_, window, cx| {
                     report(MenuCommand::Duplicate(row_ix), window, cx)
                 }),
             )
         };
-
-        // Taking a row's typed changes back without discarding the rest of
-        // the tab's.
-        let menu =
-            if self.row_has_edits(row_ix) {
-                let report = self.command_reporter();
-                menu.item(PopupMenuItem::new("Revert row changes").on_click(
-                    move |_, window, cx| report(MenuCommand::RevertRow(row_ix), window, cx),
-                ))
-            } else {
-                menu
-            };
 
         let deleted = self.is_deleted(row_ix);
         let rows = self.mark_for_menu(row_ix);
@@ -1246,7 +1303,7 @@ impl ResultDelegate {
     /// A binary column and a value the driver could only describe (`<3 bytes>`,
     /// `<XML>`) are shown but not held, so writing one back would lose it.
     pub(super) fn is_editable(&self, row_ix: usize, col_ix: usize) -> bool {
-        if !self.editable {
+        if !self.editable || self.read_only_columns.contains_key(&col_ix) {
             return false;
         }
 

@@ -66,7 +66,7 @@ actions!(
 
 /// Count the changes in hand as the user sees them: new rows, edited rows,
 /// deleted rows. Parts with nothing in them are left out.
-fn change_summary(edited: usize, inserted: usize, deleted: usize) -> String {
+pub(crate) fn change_summary(edited: usize, inserted: usize, deleted: usize) -> String {
     let mut parts = Vec::new();
     if inserted > 0 {
         parts.push(format!("{inserted} new"));
@@ -88,7 +88,7 @@ fn change_summary(edited: usize, inserted: usize, deleted: usize) -> String {
 }
 
 /// The same counts, in the past tense, for the footer after a write.
-fn applied_summary(edited: usize, inserted: usize, deleted: usize) -> String {
+pub(crate) fn applied_summary(edited: usize, inserted: usize, deleted: usize) -> String {
     let summary = change_summary(edited, inserted, deleted);
     if summary.is_empty() {
         return "Nothing to write".to_string();
@@ -1098,6 +1098,15 @@ impl TableView {
                     cx.notify();
                 }
             }
+            // A write waiting on its question was built from the staged
+            // changes undo or redo just replaced, so it is dropped rather
+            // than left to write what is no longer staged.
+            GridEdit::Restored => {
+                if self.confirming.take().is_some() {
+                    self.notice = Some("Not written: the staged changes moved".into());
+                }
+                cx.notify();
+            }
             GridEdit::Staged | GridEdit::RowFocused(_) => cx.notify(),
         }
     }
@@ -1327,8 +1336,8 @@ impl TableView {
 
     /// Throw the staged edits away, asking first (in the footer, like the
     /// other actions that would lose them) when more than one row would be
-    /// lost: there is no undo for this, so a slip of the key should not cost
-    /// a table's worth of typing.
+    /// lost. Undo brings them back, but only until the page is read again,
+    /// so a slip of the key still gets a question.
     fn on_discard_edits(&mut self, _: &DiscardEdits, _window: &mut Window, cx: &mut Context<Self>) {
         // A cell still being typed into is a staged edit too, so it counts
         // toward whether to ask.

@@ -75,7 +75,7 @@ impl Session {
         };
         panel.update(cx, |panel, cx| {
             panel.set_status(Status::Done(result.summary()));
-            if let Some(grid) = panel.grid() {
+            if let Some(grid) = panel.grid(cx) {
                 grid.update(cx, |grid, cx| grid.set_result(result, cx));
             }
             cx.notify();
@@ -634,7 +634,7 @@ impl Session {
     /// Reach the active tab's grid from a test.
     #[cfg(test)]
     pub(crate) fn active_grid(&self, cx: &App) -> Option<Entity<DataGrid>> {
-        self.active_panel_for_test()?.read(cx).grid()
+        self.active_panel_for_test()?.read(cx).grid(cx)
     }
 
     /// Whether the active tab has a query in flight.
@@ -642,6 +642,16 @@ impl Session {
     pub(crate) fn active_is_running(&self, cx: &App) -> bool {
         self.active_panel_for_test()
             .is_some_and(|panel| panel.read(cx).is_running())
+    }
+
+    /// The active query tab's result editor.
+    #[cfg(test)]
+    pub(crate) fn active_result_edits_for_test(
+        &self,
+        cx: &App,
+    ) -> Option<Entity<crate::ui::result_edits::ResultEdits>> {
+        let (_, edits) = self.active_panel_for_test()?.read(cx).query_parts()?;
+        Some(edits)
     }
 
     /// What the status bar says for the active tab, as plain text.

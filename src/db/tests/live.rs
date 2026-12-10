@@ -2335,3 +2335,196 @@ async fn live_mysql_a_csv_import_into_a_new_table_leaves_nothing_on_rollback() {
     pool.execute("DROP TABLE zippa_csv_new").await.ok();
     connection.close().await;
 }
+
+/// A Postgres result is traced back to its tables by oid and written back
+/// through the tab's pinned connection. Against `compose.yaml`'s `postgres`
+/// service.
+#[tokio::test]
+#[ignore = "needs a live Postgres server; see the doc comment"]
+async fn live_postgres_a_joined_result_maps_back_to_one_table() {
+    use crate::db::result_edit::Editability;
+
+    let connection = live_postgres("ZIPPA_TEST_POSTGRES_URL", "app").await;
+    for sql in [
+        "DROP TABLE IF EXISTS zippa_edit_entries",
+        "DROP TABLE IF EXISTS zippa_edit_races",
+        "CREATE TABLE zippa_edit_races (id int PRIMARY KEY, name text)",
+        "CREATE TABLE zippa_edit_entries (id int PRIMARY KEY, race_id int, bib int)",
+        "INSERT INTO zippa_edit_races VALUES (1, 'Marathon')",
+        "INSERT INTO zippa_edit_entries VALUES (10, 1, 101), (11, 1, 102)",
+    ] {
+        connection.execute(sql, vec![]).await.expect(sql);
+    }
+
+    let connection = Arc::new(connection);
+    let pinned = PinnedConnection::new(connection.clone());
+    let sql = "SELECT e.id, e.bib AS number, r.name FROM zippa_edit_entries e \
+               JOIN zippa_edit_races r ON r.id = e.race_id ORDER BY e.id";
+    let result = pinned.run_query_with(sql, &[]).await.expect(sql);
+    let target = match connection.edit_target(sql, &result.sources).await {
+        Editability::Editable(target) => target,
+        Editability::ReadOnly(reason) => panic!("read-only: {reason}"),
+    };
+    assert_eq!(target.schema.as_deref(), Some("public"));
+    assert_eq!(target.table, "zippa_edit_entries");
+    assert_eq!(target.columns[1].as_deref(), Some("bib"));
+    assert_eq!(
+        target.columns[2], None,
+        "the race's name is another table's"
+    );
+    assert!(!target.rows);
+
+    pinned
+        .write_rows(vec![(
+            "update public.zippa_edit_entries set bib = cast($1 as INT4) \
+             where id = cast($2 as INT4)"
+                .into(),
+            vec![Some("999".into()), Some("11".into())],
+        )])
+        .await
+        .expect("the write should match one row");
+    let bib = connection
+        .run_query("SELECT bib FROM zippa_edit_entries WHERE id = 11")
+        .await
+        .unwrap();
+    assert_eq!(bib.rows[0][0].as_deref(), Some("999"));
+
+    // A batch whose second row is gone writes nothing, its first row
+    // included, in a transaction of the tab's own or without one.
+    let batch = || {
+        vec![
+            (
+                "update public.zippa_edit_entries set bib = cast($1 as INT4) \
+                 where id = cast($2 as INT4)"
+                    .to_string(),
+                vec![Some("500".into()), Some("10".into())],
+            ),
+            (
+                "update public.zippa_edit_entries set bib = cast($1 as INT4) \
+                 where id = cast($2 as INT4)"
+                    .to_string(),
+                vec![Some("501".into()), Some("12".into())],
+            ),
+        ]
+    };
+    assert!(pinned.write_rows(batch()).await.is_err());
+    pinned.run_query_with("BEGIN", &[]).await.expect("begin");
+    assert!(pinned.write_rows(batch()).await.is_err());
+    assert_eq!(pinned.state(), crate::db::TxnState::Open);
+    pinned
+        .run_query_with("ROLLBACK", &[])
+        .await
+        .expect("rollback");
+    let bib = connection
+        .run_query("SELECT bib FROM zippa_edit_entries WHERE id = 10")
+        .await
+        .unwrap();
+    assert_eq!(bib.rows[0][0].as_deref(), Some("101"));
+
+    let sql = "SELECT race_id, count(*) FROM zippa_edit_entries GROUP BY race_id";
+    let result = pinned.run_query_with(sql, &[]).await.expect(sql);
+    assert!(matches!(
+        connection.edit_target(sql, &result.sources).await,
+        Editability::ReadOnly(_)
+    ));
+
+    drop(pinned);
+    for sql in [
+        "DROP TABLE zippa_edit_entries",
+        "DROP TABLE zippa_edit_races",
+    ] {
+        connection.execute(sql, vec![]).await.expect(sql);
+    }
+}
+
+/// The same for MySQL, whose driver names each column's database and table
+/// itself. Against `compose.yaml`'s `mysql` service.
+#[tokio::test]
+#[ignore = "needs a live MySQL server; see the doc comment"]
+async fn live_mysql_a_joined_result_maps_back_to_one_table() {
+    use crate::db::result_edit::Editability;
+
+    let (connection, pool) = live_mysql().await;
+    for sql in [
+        "DROP TABLE IF EXISTS zippa_edit_entries",
+        "DROP TABLE IF EXISTS zippa_edit_races",
+        "CREATE TABLE zippa_edit_races (id int PRIMARY KEY, name text)",
+        "CREATE TABLE zippa_edit_entries (id int PRIMARY KEY, race_id int, bib int)",
+        "INSERT INTO zippa_edit_races VALUES (1, 'Rodeo')",
+        "INSERT INTO zippa_edit_entries VALUES (10, 1, 101), (11, 1, 102)",
+    ] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&pool)
+            .await
+            .expect(sql);
+    }
+
+    let connection = Arc::new(connection);
+    let pinned = PinnedConnection::new(connection.clone());
+    let sql = "SELECT e.id, e.bib AS number, r.name FROM zippa_edit_entries e \
+               JOIN zippa_edit_races r ON r.id = e.race_id ORDER BY e.id";
+    let result = pinned.run_query_with(sql, &[]).await.expect(sql);
+    let target = match connection.edit_target(sql, &result.sources).await {
+        Editability::Editable(target) => target,
+        Editability::ReadOnly(reason) => panic!("read-only: {reason}"),
+    };
+    assert_eq!(
+        target.schema.as_deref(),
+        Some(connection.config.database.as_str())
+    );
+    assert_eq!(target.table, "zippa_edit_entries");
+    assert_eq!(target.columns[1].as_deref(), Some("bib"));
+    assert_eq!(target.columns[2], None);
+
+    pinned
+        .write_rows(vec![(
+            "update zippa_edit_entries set bib = ? where id = ?".into(),
+            vec![Some("999".into()), Some("11".into())],
+        )])
+        .await
+        .expect("the write should match one row");
+    let bib = connection
+        .run_query("SELECT bib FROM zippa_edit_entries WHERE id = 11")
+        .await
+        .unwrap();
+    assert_eq!(bib.rows[0][0].as_deref(), Some("999"));
+
+    // A batch whose second row is gone writes nothing, its first row
+    // included, in a transaction of the tab's own or without one.
+    let batch = || {
+        vec![
+            (
+                "update zippa_edit_entries set bib = ? where id = ?".to_string(),
+                vec![Some("500".into()), Some("10".into())],
+            ),
+            (
+                "update zippa_edit_entries set bib = ? where id = ?".to_string(),
+                vec![Some("501".into()), Some("12".into())],
+            ),
+        ]
+    };
+    assert!(pinned.write_rows(batch()).await.is_err());
+    pinned.run_query_with("BEGIN", &[]).await.expect("begin");
+    assert!(pinned.write_rows(batch()).await.is_err());
+    assert_eq!(pinned.state(), crate::db::TxnState::Open);
+    pinned
+        .run_query_with("ROLLBACK", &[])
+        .await
+        .expect("rollback");
+    let bib = connection
+        .run_query("SELECT bib FROM zippa_edit_entries WHERE id = 10")
+        .await
+        .unwrap();
+    assert_eq!(bib.rows[0][0].as_deref(), Some("101"));
+
+    drop(pinned);
+    for sql in [
+        "DROP TABLE zippa_edit_entries",
+        "DROP TABLE zippa_edit_races",
+    ] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&pool)
+            .await
+            .expect(sql);
+    }
+}

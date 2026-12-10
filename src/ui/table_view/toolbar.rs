@@ -9,7 +9,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Disableable, IconName, Selectable, Sizable, h_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, div, px};
+use gpui_kit::{Context, div, rems};
 
 use crate::db::export::Format;
 
@@ -35,7 +35,7 @@ impl TableView {
                     // rather than in the filter bar, which only describes
                     // per-column filters; it applies on Enter, like them.
                     .child(
-                        div().w(px(200.)).child(
+                        div().w(rems(12.5)).child(
                             Input::new(&self.search_input)
                                 .id("table-search")
                                 .xsmall()

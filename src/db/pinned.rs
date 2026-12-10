@@ -199,6 +199,120 @@ impl PinnedConnection {
         result
     }
 
+    /// Write a query result's staged edits back, one generated statement at
+    /// a time, each of which must match exactly one row.
+    ///
+    /// On the tab's own connection rather than the pool, so the rows it read
+    /// inside an open transaction are the rows it writes, inside the same
+    /// transaction — and a lock it holds does not leave the write waiting on
+    /// itself. The batch is all or nothing: with no transaction open it runs
+    /// in one of its own, and inside the tab's it runs under a savepoint, so
+    /// a failure part-way leaves nothing written and Apply can be tried
+    /// again without repeating a row that already went in. Logged for the
+    /// console as the app's own SQL, and kept out of the query history: the
+    /// user typed cells, not these statements.
+    pub async fn write_rows(&self, statements: Vec<(String, Vec<Cell>)>) -> Result<()> {
+        self.connection
+            .refuse_read_only("the edits were not written")?;
+        let mut guard = self.lock().await?;
+        let was = guard.state();
+        if was == TxnState::Failed {
+            return Err(anyhow!(
+                "the tab's transaction has failed, so nothing more runs in it until it is \
+                 rolled back; the edits were not written"
+            ));
+        }
+        let (open, keep, undo): (&str, &str, &[&str]) = if was.is_open() {
+            (
+                "SAVEPOINT zippa_result_write",
+                "RELEASE SAVEPOINT zippa_result_write",
+                &[
+                    "ROLLBACK TO SAVEPOINT zippa_result_write",
+                    "RELEASE SAVEPOINT zippa_result_write",
+                ],
+            )
+        } else {
+            ("BEGIN", "COMMIT", &["ROLLBACK"])
+        };
+
+        let mut outcome = self.control(&mut guard, open).await;
+        if outcome.is_ok() {
+            for (position, (sql, params)) in statements.into_iter().enumerate() {
+                let started = Instant::now();
+                let result = guard.fetch_with(&sql, params).await;
+                guard.note(&sql, result.as_ref().err());
+                let logged = match &result {
+                    Ok(result) => QueryOutcome::Affected(result.affected.unwrap_or_default()),
+                    Err(error) => QueryOutcome::Error(crate::db::health::describe(error)),
+                };
+                self.connection
+                    .log(&sql, QuerySource::Internal, started.elapsed(), logged);
+                match result {
+                    Ok(result) => {
+                        let affected = result.affected.unwrap_or_default();
+                        if affected != 1 {
+                            outcome = Err(anyhow!(
+                                "row {} matched {affected} rows instead of one; \
+                                 it may have changed since it was read, so nothing was written",
+                                position + 1
+                            ));
+                            break;
+                        }
+                    }
+                    Err(error) => {
+                        outcome = Err(error);
+                        break;
+                    }
+                }
+            }
+            if outcome.is_ok() {
+                outcome = self.control(&mut guard, keep).await;
+            }
+            if outcome
+                .as_ref()
+                .is_err_and(|error| ConnectionTrouble::of(error).is_none())
+            {
+                for sql in undo {
+                    if self.control(&mut guard, sql).await.is_err() {
+                        // Nothing says what the connection holds now.
+                        guard.discard();
+                        return outcome;
+                    }
+                }
+            }
+        }
+
+        if outcome
+            .as_ref()
+            .is_err_and(|error| ConnectionTrouble::of(error).is_some())
+        {
+            guard.discard();
+        } else if !guard.settle().await && was.is_open() && outcome.is_ok() {
+            // Closing the connection rolled the tab's transaction back,
+            // these rows with it.
+            return Err(anyhow!(
+                "the connection stopped answering after the write, so it was closed and the \
+                 tab's transaction rolled back; the edits were not kept"
+            ));
+        }
+        outcome
+    }
+
+    /// Run one transaction-control statement of [`Self::write_rows`] and
+    /// log it.
+    async fn control(&self, guard: &mut PinGuard, sql: &str) -> Result<()> {
+        let started = Instant::now();
+        let result = guard.execute(sql).await;
+        guard.note(sql, result.as_ref().err());
+        let logged = match &result {
+            Ok(()) => QueryOutcome::Ran,
+            Err(error) => QueryOutcome::Error(crate::db::health::describe(error)),
+        };
+        self.connection
+            .log(sql, QuerySource::Internal, started.elapsed(), logged);
+        result
+    }
+
     async fn fetch_with(&self, sql: &str, params: Vec<Cell>) -> Result<QueryResult> {
         let mut guard = self.lock().await?;
         let result = guard.fetch_with(sql, params).await;
@@ -330,19 +444,26 @@ impl PinGuard {
     ///
     /// A connection that cannot even answer is closed, the same as one a
     /// cancel left behind: the next run starts on a fresh one.
-    pub(crate) async fn settle(&mut self) {
+    ///
+    /// Answers `false` when it closed the connection — and with it any
+    /// transaction the tab had open.
+    pub(crate) async fn settle(&mut self) -> bool {
         let status = match self.session() {
             Ok(session) => session.transaction_status().await,
-            Err(_) => return,
+            Err(_) => return true,
         };
         match status {
             Ok(Some(state)) => {
                 if let Ok(mut tracker) = self.shared.tracker.lock() {
                     tracker.state = state;
                 }
+                true
             }
-            Ok(None) => {}
-            Err(_) => self.discard(),
+            Ok(None) => true,
+            Err(_) => {
+                self.discard();
+                false
+            }
         }
     }
 

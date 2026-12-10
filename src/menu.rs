@@ -21,7 +21,8 @@ use gpui_kit::base::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use gpui_kit::{App, Menu, MenuItem, OsAction, actions};
 
 use crate::app::{
-    CloseConnection, NewConnection, NextConnection, OpenSqliteFile, PreviousConnection,
+    CloseConnection, MoveConnectionLeft, MoveConnectionRight, NewConnection, NextConnection,
+    OpenSqliteFile, PreviousConnection,
 };
 use crate::diagnostics::CopyDiagnostics;
 use crate::ui::agents::ToggleAgents;
@@ -39,7 +40,7 @@ use crate::ui::session::{
     QuickSwitcher, Reconnect, Refresh, SaveFile, SaveFileAs, SaveQuery, SaveQueryAs, SearchSchema,
     ToggleSidebar, UploadFile,
 };
-use crate::ui::settings_window::OpenSettings;
+use crate::ui::settings_window::{OpenSettings, ResetZoom, ZoomIn, ZoomOut};
 use crate::ui::shortcuts_dialog::ShowShortcuts;
 use crate::ui::table_view::{
     ApplyEdits, DeleteRows, DiscardEdits, FirstPage, InsertRow, LastPage, NextPage, PreviousPage,
@@ -148,7 +149,8 @@ fn menus() -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::action("Cancel Query", CancelQuery),
         ]),
-        // Only a table tab answers these; on a query tab's grid they dim.
+        // A table tab answers these, and so does a query tab's result once
+        // its rows map back to a table's; elsewhere they dim.
         Menu::new("Table").items(vec![
             MenuItem::action("Add Row", InsertRow),
             MenuItem::action("Set NULL", SetNull),
@@ -202,11 +204,17 @@ fn menus() -> Vec<Menu> {
             MenuItem::action("Toggle Row Panel", ToggleRowPanel),
             MenuItem::action("Toggle Agents Panel", ToggleAgents),
             MenuItem::separator(),
+            MenuItem::action("Zoom In", ZoomIn),
+            MenuItem::action("Zoom Out", ZoomOut),
+            MenuItem::action("Actual Size", ResetZoom),
+            MenuItem::separator(),
             MenuItem::action("Next Tab", NextTab),
             MenuItem::action("Previous Tab", PreviousTab),
             MenuItem::separator(),
             MenuItem::action("Next Connection", NextConnection),
             MenuItem::action("Previous Connection", PreviousConnection),
+            MenuItem::action("Move Connection Left", MoveConnectionLeft),
+            MenuItem::action("Move Connection Right", MoveConnectionRight),
         ]),
         Menu::new("Help").items(vec![
             MenuItem::action("Keyboard Shortcuts", ShowShortcuts),
@@ -317,7 +325,12 @@ mod tests {
             ("Previous Tab", TypeId::of::<PreviousTab>()),
             ("Next Connection", TypeId::of::<NextConnection>()),
             ("Previous Connection", TypeId::of::<PreviousConnection>()),
+            ("Move Connection Left", TypeId::of::<MoveConnectionLeft>()),
+            ("Move Connection Right", TypeId::of::<MoveConnectionRight>()),
             ("Settings", TypeId::of::<OpenSettings>()),
+            ("Zoom In", TypeId::of::<ZoomIn>()),
+            ("Zoom Out", TypeId::of::<ZoomOut>()),
+            ("Actual Size", TypeId::of::<ResetZoom>()),
             ("New Table", TypeId::of::<NewTable>()),
             ("Save to Saved Queries", TypeId::of::<SaveQuery>()),
             ("Save as New Saved Query", TypeId::of::<SaveQueryAs>()),
