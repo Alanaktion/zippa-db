@@ -153,8 +153,10 @@ impl PinnedConnection {
     }
 
     /// Whether the tab has a transaction open, as of the last run.
-    /// Which of the tab's sessions it holds, or last held: a result shown
-    /// now was read on it. Handed back to [`Self::write_rows`].
+    /// Which of the tab's sessions it holds, or last held. Each result
+    /// carries the one that read it ([`QueryResult::session`]), which is
+    /// what [`Self::write_rows`] is handed back.
+    #[cfg(test)]
     pub fn session_number(&self) -> u64 {
         self.shared.sessions.load(Ordering::Acquire)
     }
@@ -249,7 +251,7 @@ impl PinnedConnection {
     /// console as the app's own SQL, and kept out of the query history: the
     /// user typed cells, not these statements.
     ///
-    /// `read_on` is the [`Self::session_number`] the rows were read on. Once
+    /// `read_on` is the [`QueryResult::session`] the rows were read on. Once
     /// that session is gone — a keepalive ping or a failed statement let go
     /// of it — the write is refused every time, not only once: the rows may
     /// have been read inside a transaction that went with it, and written on
@@ -547,7 +549,9 @@ impl PinGuard {
         };
         let result = flight.guard.session()?.fetch_with(sql, params).await;
         flight.landed = true;
-        result
+        // Read with the lock held, so it names the session that answered.
+        let session = flight.guard.shared.sessions.load(Ordering::Acquire);
+        result.map(|result| QueryResult { session, ..result })
     }
 
     /// Run one statement, discarding what it returns. Dropped part-way, it

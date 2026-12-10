@@ -2634,7 +2634,7 @@ async fn live_postgres_a_joined_result_maps_back_to_one_table() {
     let sql = "SELECT e.id, e.bib AS number, r.name FROM zippa_edit_entries e \
                JOIN zippa_edit_races r ON r.id = e.race_id ORDER BY e.id";
     let result = pinned.run_query_with(sql, &[]).await.expect(sql);
-    let read_on = pinned.session_number();
+    let read_on = result.session;
     let target = match connection.edit_target(sql, &result.sources).await {
         Editability::Editable(target) => target,
         Editability::ReadOnly(reason) => panic!("read-only: {reason}"),
@@ -2741,7 +2741,7 @@ async fn live_mysql_a_joined_result_maps_back_to_one_table() {
     let sql = "SELECT e.id, e.bib AS number, r.name FROM zippa_edit_entries e \
                JOIN zippa_edit_races r ON r.id = e.race_id ORDER BY e.id";
     let result = pinned.run_query_with(sql, &[]).await.expect(sql);
-    let read_on = pinned.session_number();
+    let read_on = result.session;
     let target = match connection.edit_target(sql, &result.sources).await {
         Editability::Editable(target) => target,
         Editability::ReadOnly(reason) => panic!("read-only: {reason}"),

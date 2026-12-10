@@ -204,6 +204,7 @@ impl Dedicated {
                             .await?;
                         Ok(QueryResult {
                             sources: Vec::new(),
+                            session: 0,
                             columns: Vec::new(),
                             column_types: Vec::new(),
                             rows: Vec::new(),

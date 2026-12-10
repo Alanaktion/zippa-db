@@ -173,6 +173,7 @@ impl ScriptOutcome {
         let text = |value: String| Some(value);
         Some(QueryResult {
             sources: Vec::new(),
+            session: 0,
             columns: ["#", "line", "statement", "error"]
                 .map(String::from)
                 .to_vec(),

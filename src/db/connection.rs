@@ -1681,6 +1681,7 @@ where
         elapsed,
         affected,
         messages,
+        session: 0,
     })
 }
 
@@ -1816,6 +1817,7 @@ where
         // A pool read has no session to ask: see `fetch_on`'s
         // `messages_sql`, which only a held connection can carry.
         messages: Vec::new(),
+        session: 0,
     })
 }
 

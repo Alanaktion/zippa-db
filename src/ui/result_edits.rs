@@ -82,8 +82,10 @@ pub(crate) struct ResultEdits {
     /// The tab's connection the shown result was read on, which its writes
     /// go to. `None` for a result no run produced (a plan's rows).
     pinned: Option<PinnedConnection>,
-    /// Which of `pinned`'s sessions the shown result was read on; a write
-    /// is refused on any other ([`PinnedConnection::write_rows`]).
+    /// Which of `pinned`'s sessions the shown result was read on (carried
+    /// by the result itself, since a tab's earlier results can outlive the
+    /// session); a write is refused on any other
+    /// ([`PinnedConnection::write_rows`]).
     read_on: u64,
     /// The shown result as last read or written, kept to address rows by
     /// their key and to hand the panel back once a write changes it.
@@ -164,7 +166,7 @@ impl ResultEdits {
         self.confirming = None;
         self.notice = None;
         self.error = None;
-        self.read_on = pinned.as_ref().map_or(0, PinnedConnection::session_number);
+        self.read_on = result.session;
         self.pinned = pinned;
         self.result = result.clone();
         self.grid.update(cx, |grid, cx| {
