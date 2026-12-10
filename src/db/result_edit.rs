@@ -10,8 +10,14 @@
 //! only when no other table is in the result, since in a join "delete this
 //! row" could mean either side.
 //!
-//! [`plan`] decides from what the driver and the catalog said, with no
-//! connection, so the rules are unit-tested here;
+//! The driver names a table, not the place it has in the statement, so the
+//! statement's own table references ([`crate::db::statement::table_references`])
+//! are checked too: a table read through a view, or named twice under two
+//! aliases, is never written to, and new rows and deletions need it to be
+//! the only relation the statement reads.
+//!
+//! [`plan`] decides from what the driver, the catalog, and the statement
+//! said, with no connection, so the rules are unit-tested here;
 //! [`crate::db::Connection::edit_target`] gathers the inputs.
 
 use std::collections::HashMap;
@@ -77,8 +83,14 @@ pub fn tables(sources: &[ColumnSource]) -> Vec<TableRef> {
 
 /// Decide what can be written back from a result whose columns came from
 /// `sources` (already resolved: no [`ColumnSource::Relation`] left), given
-/// each table's primary key in `keys`.
-pub fn plan(sources: &[ColumnSource], keys: &HashMap<TableRef, KeyLookup>) -> Editability {
+/// each table's primary key in `keys` and the relations the statement
+/// itself names in `references` (lower-cased last name parts, see
+/// [`crate::db::statement::table_references`]).
+pub fn plan(
+    sources: &[ColumnSource],
+    keys: &HashMap<TableRef, KeyLookup>,
+    references: &[String],
+) -> Editability {
     let tables = tables(sources);
     if tables.is_empty() {
         return Editability::ReadOnly("none of its columns is read straight from a table".into());
@@ -86,7 +98,7 @@ pub fn plan(sources: &[ColumnSource], keys: &HashMap<TableRef, KeyLookup>) -> Ed
 
     let mut first_reason = None;
     for table in &tables {
-        match target_for(table, sources, keys.get(table)) {
+        match target_for(table, sources, keys.get(table), references) {
             Ok(target) => return Editability::Editable(target),
             Err(reason) => {
                 first_reason.get_or_insert(reason);
@@ -110,8 +122,22 @@ fn target_for(
     table: &TableRef,
     sources: &[ColumnSource],
     key: Option<&KeyLookup>,
+    references: &[String],
 ) -> Result<EditTarget, String> {
     let name = display(table);
+    // The driver reports a view's column as its base table's, and an aliased
+    // self-join's columns under one table name: only the statement can tell
+    // which place in it a row came from.
+    let named = table.1.to_lowercase();
+    match references.iter().filter(|r| **r == named).count() {
+        0 => {
+            return Err(format!(
+                "it reads {name} through a view or subquery, so its rows may not be the table's own"
+            ));
+        }
+        1 => {}
+        _ => return Err(format!("{name} appears in it more than once")),
+    }
     let key = match key {
         Some(Ok(key)) if !key.is_empty() => key,
         Some(Ok(_)) => return Err(format!("{name} has no primary key")),
@@ -184,7 +210,10 @@ fn target_for(
         table: table.1.clone(),
         columns,
         key: key_positions,
-        rows: !other_tables,
+        // A relation in the statement that adds no column still multiplies
+        // or filters rows (`… JOIN entries e ON …`), so a deletion could
+        // remove a row shown more than once.
+        rows: !other_tables && references.len() == 1,
         read_only,
     })
 }
@@ -211,6 +240,15 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    /// The plan for a statement naming each source table once.
+    fn plan(sources: &[ColumnSource], keys: &HashMap<TableRef, KeyLookup>) -> Editability {
+        let references: Vec<String> = tables(sources)
+            .into_iter()
+            .map(|(_, table)| table.to_lowercase())
+            .collect();
+        super::plan(sources, keys, &references)
     }
 
     fn editable(result: Editability) -> EditTarget {
@@ -331,6 +369,45 @@ mod tests {
         ];
         let why = reason(plan(&sources, &keys(&[("people", &["id"])])));
         assert!(why.contains("more than once"), "{why}");
+    }
+
+    #[test]
+    fn an_aliased_self_join_is_never_guessed_at() {
+        // `select a.name, b.id from people a join people b on b.id = a.manager_id`:
+        // the columns differ, but the statement names the table twice.
+        let sources = [col("people", "name"), col("people", "id")];
+        let references = ["people".to_string(), "people".to_string()];
+        let why = reason(super::plan(
+            &sources,
+            &keys(&[("people", &["id"])]),
+            &references,
+        ));
+        assert!(why.contains("more than once"), "{why}");
+    }
+
+    #[test]
+    fn a_table_read_through_a_view_is_not_edited() {
+        // `select id, name from v`, where `v` groups `items`: the driver
+        // names `items`, the statement only `v`.
+        let sources = [col("items", "id"), col("items", "name")];
+        let why = reason(super::plan(
+            &sources,
+            &keys(&[("items", &["id"])]),
+            &["v".to_string()],
+        ));
+        assert!(why.contains("through a view"), "{why}");
+    }
+
+    #[test]
+    fn a_join_that_adds_no_column_still_offers_no_rows() {
+        let sources = [col("people", "id"), col("people", "name")];
+        let target = editable(super::plan(
+            &sources,
+            &keys(&[("people", &["id"])]),
+            &["people".to_string(), "entries".to_string()],
+        ));
+        assert!(!target.rows);
+        assert_eq!(target.columns[1].as_deref(), Some("name"));
     }
 
     #[test]

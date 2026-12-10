@@ -871,11 +871,8 @@ fn called_functions(sql: &str, engine: Engine) -> Vec<String> {
             character if character.is_alphanumeric() || character == '_' => {
                 #[allow(clippy::expect_used, reason = "the message states the invariant")]
                 let (word, after) = word_at(&characters, index).expect("a word starts here");
-                let mut look = after;
-                while look < characters.len() && characters[look].is_whitespace() {
-                    look += 1;
-                }
-                if characters.get(look) == Some(&'(') {
+                // `count /* gap */ (*)` is still a call.
+                if characters.get(skip_trivia(&characters, after, engine)) == Some(&'(') {
                     calls.push(word.to_ascii_uppercase());
                 }
                 index = after;
@@ -884,6 +881,113 @@ fn called_functions(sql: &str, engine: Engine) -> Vec<String> {
         }
     }
     calls
+}
+
+/// Words that end a `FROM` list at the depth it opened at.
+const FROM_ENDS: [&str; 14] = [
+    "WHERE",
+    "GROUP",
+    "HAVING",
+    "WINDOW",
+    "ORDER",
+    "LIMIT",
+    "OFFSET",
+    "FETCH",
+    "FOR",
+    "UNION",
+    "INTERSECT",
+    "EXCEPT",
+    "SELECT",
+    "RETURNING",
+];
+
+/// The relations `sql` reads, in order, at any depth: the name after each
+/// `FROM`, `JOIN`, and comma in a `FROM` list, as its last part unquoted
+/// and lower-cased (`public."Users" u` → `users`). A subquery or a function
+/// in that place counts as one relation too, named `(subquery)` or
+/// `(function)`, so a count says how many things the rows were joined from.
+///
+/// This is how a result edit tells an aliased self-join or a view from a
+/// plain read: the driver names only the base table a column came from.
+pub fn table_references(sql: &str, engine: Engine) -> Vec<String> {
+    let characters: Vec<char> = sql.chars().collect();
+    let mut references = Vec::new();
+    // Whether a `FROM` list is open at each parenthesis depth, and whether a
+    // `SELECT` began there: `extract(year from d)` has a `FROM` of its own.
+    let mut in_from = vec![false];
+    let mut selects = vec![false];
+    let mut expect = false;
+    let mut index = 0;
+    while index < characters.len() {
+        let character = characters[index];
+        let next = characters.get(index + 1).copied();
+        match character {
+            '-' if next == Some('-') => index = skip_until(&characters, index, "\n"),
+            '#' if engine == Engine::MySql => index = skip_until(&characters, index, "\n"),
+            '/' if next == Some('*') => index = skip_until(&characters, index + 2, "*/"),
+            '"' | '`' if expect && (character == '`' || engine != Engine::MySql) => {
+                let text: String = characters[index..].iter().collect();
+                references.push(
+                    table_name_at(&text, true, engine)
+                        .map_or_else(|| "(function)".to_string(), |name| name.to_lowercase()),
+                );
+                expect = false;
+                index = skip_quoted(&characters, index, character, engine);
+            }
+            '\'' | '"' | '`' => index = skip_quoted(&characters, index, character, engine),
+            '$' if dollar_tag(&characters, index).is_some() => {
+                #[allow(clippy::expect_used, reason = "the message states the invariant")]
+                let tag = dollar_tag(&characters, index).expect("checked just above");
+                index = skip_until(&characters, index + tag.len(), &tag);
+            }
+            '(' => {
+                if expect {
+                    references.push("(subquery)".to_string());
+                    expect = false;
+                }
+                in_from.push(false);
+                selects.push(false);
+                index += 1;
+            }
+            ')' => {
+                if in_from.len() > 1 {
+                    in_from.pop();
+                    selects.pop();
+                }
+                expect = false;
+                index += 1;
+            }
+            ',' => {
+                expect = in_from.last().copied().unwrap_or(false);
+                index += 1;
+            }
+            character if character.is_alphanumeric() || character == '_' => {
+                #[allow(clippy::expect_used, reason = "the message states the invariant")]
+                let (word, after) = word_at(&characters, index).expect("a word starts here");
+                let upper = word.to_ascii_uppercase();
+                let depth = in_from.len() - 1;
+                if expect && !matches!(upper.as_str(), "ONLY" | "LATERAL") {
+                    let text: String = characters[index..].iter().collect();
+                    references.push(
+                        table_name_at(&text, true, engine)
+                            .map_or_else(|| "(function)".to_string(), |name| name.to_lowercase()),
+                    );
+                    expect = false;
+                } else if upper == "FROM" && selects[depth] {
+                    in_from[depth] = true;
+                    expect = true;
+                } else if upper == "JOIN" || upper == "STRAIGHT_JOIN" {
+                    expect = true;
+                } else if FROM_ENDS.contains(&upper.as_str()) {
+                    in_from[depth] = false;
+                    selects[depth] |= upper == "SELECT";
+                }
+                index = after;
+            }
+            _ => index += 1,
+        }
+    }
+    references
 }
 
 /// Whether one statement, already reduced to its words, only reads.
@@ -1229,6 +1333,46 @@ mod tests {
                 None
             );
         }
+    }
+
+    #[test]
+    fn table_references_name_each_relation_once_per_place() {
+        let refs = |sql: &str| table_references(sql, Engine::Postgres);
+        assert_eq!(refs("select id, name from runners"), ["runners"]);
+        assert_eq!(
+            refs("select a.name, b.id from people a join people b on b.id = a.manager_id"),
+            ["people", "people"]
+        );
+        assert_eq!(
+            refs("select * from people a, people b"),
+            ["people", "people"]
+        );
+        assert_eq!(
+            refs(r#"select * from public."Runners" r left join races on true where x in (1, 2)"#),
+            ["runners", "races"]
+        );
+        assert_eq!(
+            refs("select extract(year from d), substring(n from 2) from t order by a, b"),
+            ["t"]
+        );
+        assert_eq!(
+            refs("with r as (select * from runners) select id from r"),
+            ["runners", "r"]
+        );
+        assert_eq!(
+            refs("select * from (select id from runners) s, generate_series(1, 3)"),
+            ["(subquery)", "runners", "(function)"]
+        );
+        assert_eq!(
+            table_references("select * from `app`.`items` /* , x */", Engine::MySql),
+            ["items"]
+        );
+    }
+
+    #[test]
+    fn a_comment_does_not_hide_an_aggregate_call() {
+        assert!(edit_blocker("select id, count/*gap*/(*) from items", Engine::Sqlite).is_some());
+        assert!(edit_blocker("select id, total from items", Engine::Sqlite).is_none());
     }
 
     #[test]

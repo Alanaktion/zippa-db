@@ -1276,7 +1276,8 @@ impl Connection {
             let key = self.result_table_key(&table).await;
             keys.insert(table, key);
         }
-        result_edit::plan(&sources, &keys)
+        let references = statement::table_references(sql, self.config.engine);
+        result_edit::plan(&sources, &keys, &references)
     }
 
     /// `sources` with Postgres' catalog numbers turned into names.
@@ -1333,12 +1334,15 @@ impl Connection {
                 postgres::primary_key_sql(schema.as_deref().unwrap_or("public"), name)
             }
             (Engine::MySql, schema) => mysql::primary_key_in_sql(schema.as_deref(), name),
-            // The pool cannot see a database the tab attached on its own
-            // connection, so its tables are not offered.
+            (Engine::Sqlite, None) => sqlite::primary_key_sql(name),
+            (Engine::Sqlite, Some(schema)) if schema.eq_ignore_ascii_case("main") => {
+                sqlite::primary_key_sql(name)
+            }
+            // The pool cannot see a database (or `temp` table) the tab
+            // attached on its own connection, so its tables are not offered.
             (Engine::Sqlite, Some(_)) => {
                 return Err(format!("{shown} is in an attached database"));
             }
-            (Engine::Sqlite, None) => sqlite::primary_key_sql(name),
         };
         let result = self
             .run_query(&sql)

@@ -25,12 +25,42 @@ use super::{DataGrid, GridEdit};
 /// so the history is bounded rather than kept for the life of the tab.
 const MAX_STEPS: usize = 200;
 
+/// How many bytes of staged text the steps may hold between them. Each step
+/// is a whole copy, so one large value (a staged file is its bytes as hex)
+/// would otherwise be kept once per step; the oldest steps go first, and
+/// the last one is always kept so the latest change can be undone.
+const MAX_BYTES: usize = 64 * 1024 * 1024;
+
 /// Everything staged over a result, as one value to keep and put back.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Overlay {
     edits: HashMap<(usize, usize), Cell>,
     drafts: Vec<HashMap<usize, Cell>>,
     deletions: HashSet<usize>,
+    /// The staged text held, counted once when the snapshot is taken.
+    bytes: usize,
+}
+
+impl Overlay {
+    fn new(
+        edits: HashMap<(usize, usize), Cell>,
+        drafts: Vec<HashMap<usize, Cell>>,
+        deletions: HashSet<usize>,
+    ) -> Self {
+        let text = |cell: &Cell| cell.as_ref().map_or(0, String::len);
+        let bytes = edits.values().map(text).sum::<usize>()
+            + drafts
+                .iter()
+                .flat_map(HashMap::values)
+                .map(text)
+                .sum::<usize>();
+        Self {
+            edits,
+            drafts,
+            deletions,
+            bytes,
+        }
+    }
 }
 
 impl DataGrid {
@@ -41,10 +71,14 @@ impl DataGrid {
         if now != self.recorded {
             let before = std::mem::replace(&mut self.recorded, now);
             self.undo.push(before);
+            self.redo.clear();
             if self.undo.len() > MAX_STEPS {
                 self.undo.remove(0);
             }
-            self.redo.clear();
+            let mut held: usize = self.undo.iter().map(|step| step.bytes).sum();
+            while held > MAX_BYTES && self.undo.len() > 1 {
+                held -= self.undo.remove(0).bytes;
+            }
         }
         cx.emit(GridEdit::Staged);
     }
@@ -71,6 +105,11 @@ impl DataGrid {
     /// Take the last staged change back. A cell still being typed into is
     /// folded in first, so it is the change undone.
     pub fn undo(&mut self, cx: &mut Context<Self>) {
+        // A grid that takes no changes (read-only, or held while a write
+        // is out) takes none from history either.
+        if !self.is_writable(cx) {
+            return;
+        }
         self.commit_editor(cx);
         let Some(previous) = self.undo.pop() else {
             return;
@@ -82,6 +121,11 @@ impl DataGrid {
 
     /// Put back the last change undo took away.
     pub fn redo(&mut self, cx: &mut Context<Self>) {
+        // A grid that takes no changes (read-only, or held while a write
+        // is out) takes none from history either.
+        if !self.is_writable(cx) {
+            return;
+        }
         self.commit_editor(cx);
         // Typing into a cell after an undo starts a new line of history,
         // which `note_staged` marked by emptying the redo steps.
@@ -103,11 +147,11 @@ impl DataGrid {
 
     fn overlay(&self, cx: &App) -> Overlay {
         let delegate = self.table.read(cx).delegate();
-        Overlay {
-            edits: delegate.edits.clone(),
-            drafts: delegate.drafts.clone(),
-            deletions: delegate.deletions.clone(),
-        }
+        Overlay::new(
+            delegate.edits.clone(),
+            delegate.drafts.clone(),
+            delegate.deletions.clone(),
+        )
     }
 
     fn restore(&mut self, overlay: Overlay, cx: &mut Context<Self>) {

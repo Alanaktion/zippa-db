@@ -915,9 +915,18 @@ impl SessionPanel {
         }
     }
 
-    pub(crate) fn set_running(&mut self, handle: Option<tokio::task::AbortHandle>) {
-        if let TabContent::Query { running, .. } = &mut self.content {
+    /// Record the run in flight (`Some`) or its end (`None`). While one is
+    /// out, the result it will replace takes no changes, since they would
+    /// be dropped when the new rows land.
+    pub(crate) fn set_running(
+        &mut self,
+        handle: Option<tokio::task::AbortHandle>,
+        cx: &mut Context<Self>,
+    ) {
+        if let TabContent::Query { running, edits, .. } = &mut self.content {
+            let pending = handle.is_some();
             *running = handle;
+            edits.update(cx, |edits, cx| edits.set_run_pending(pending, cx));
         }
     }
 
@@ -1416,6 +1425,10 @@ impl SessionPanel {
     /// alone does not, and an `UPDATE` left running would still commit after
     /// the user had closed the tab it was started from.
     pub(crate) fn abort_running(&mut self, cx: &mut Context<Self>) {
+        if let TabContent::Query { edits, .. } = &self.content {
+            let edits = edits.clone();
+            edits.update(cx, |edits, cx| edits.abort_write(cx));
+        }
         if let TabContent::Query {
             running, pinned, ..
         } = &mut self.content

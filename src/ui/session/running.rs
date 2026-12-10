@@ -356,7 +356,7 @@ impl Session {
         writes: bool,
         cx: &mut Context<Self>,
     ) {
-        panel.update(cx, |panel, _| panel.set_running(task.abort_handle()));
+        panel.update(cx, |panel, cx| panel.set_running(task.abort_handle(), cx));
 
         let weak = panel.downgrade();
         cx.spawn(async move |this, cx| {
@@ -371,7 +371,7 @@ impl Session {
                     }
                     return;
                 };
-                panel.update(cx, |panel, _| panel.set_running(None));
+                panel.update(cx, |panel, cx| panel.set_running(None, cx));
 
                 match result {
                     Ok(Ok(Step::Paused(run, failure))) => {
@@ -630,6 +630,12 @@ impl Session {
         let Some((editor, edits)) = panel.read(cx).query_parts() else {
             return;
         };
+        // Every run comes through here, the status bar's Commit and Roll
+        // back included: the result it would replace must hold nothing
+        // staged.
+        if refuse_over_staged_edits(panel, cx) {
+            return;
+        }
 
         // A run already in flight keeps its abort handle: a second send would
         // overwrite it, orphaning the first query past cancelling. Cancel it
@@ -690,7 +696,7 @@ impl Session {
             runtime::spawn(
                 async move { pinned.run_query_recorded(&sql, &typed, &variables).await },
             );
-        panel.update(cx, |panel, _| panel.set_running(task.abort_handle()));
+        panel.update(cx, |panel, cx| panel.set_running(task.abort_handle(), cx));
 
         let weak = panel.downgrade();
         cx.spawn(async move |this, cx| {
@@ -705,7 +711,7 @@ impl Session {
 
                 editor.update(cx, |editor, cx| editor.set_running(false, cx));
                 let failed = panel.update(cx, |panel, cx| {
-                    panel.set_running(None);
+                    panel.set_running(None, cx);
 
                     let mut failed = None;
                     match result {
@@ -884,7 +890,7 @@ impl Session {
             runtime::spawn(
                 async move { connection.explain_with(&sql, query_params, analyze).await },
             );
-        panel.update(cx, |panel, _| panel.set_running(task.abort_handle()));
+        panel.update(cx, |panel, cx| panel.set_running(task.abort_handle(), cx));
 
         let weak = panel.downgrade();
         cx.spawn(async move |this, cx| {
@@ -897,7 +903,7 @@ impl Session {
 
                 editor.update(cx, |editor, cx| editor.set_running(false, cx));
                 let failed = panel.update(cx, |panel, cx| {
-                    panel.set_running(None);
+                    panel.set_running(None, cx);
 
                     let mut failed = None;
                     match result {

@@ -178,7 +178,12 @@ impl RowPanel {
             GridEdit::Staged => self.reseed(false, window, cx),
             // Undo put values back under the fields, the one being typed
             // into included, so every field takes the row as it now stands.
-            GridEdit::Restored => self.reseed(true, window, cx),
+            // A row being built may have gone with the step, and the grid
+            // let go of it as its focused row.
+            GridEdit::Restored => {
+                self.focused_row = self.grid.read(cx).focused_row(cx);
+                self.reseed(true, window, cx);
+            }
             GridEdit::RowLeft { .. } => {}
         }
     }

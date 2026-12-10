@@ -866,7 +866,25 @@ impl ResultDelegate {
             menu
         };
 
-        if !self.editable || !self.rows_editable {
+        if !self.editable {
+            return menu;
+        }
+
+        // Taking a row's typed changes back without discarding the rest of
+        // the tab's. Only cells change, so a result that offers no new rows
+        // or deletions (a join) still offers it.
+        let menu = if self.row_has_edits(row_ix) {
+            let report = self.command_reporter();
+            menu.separator().item(
+                PopupMenuItem::new("Revert row changes").on_click(move |_, window, cx| {
+                    report(MenuCommand::RevertRow(row_ix), window, cx)
+                }),
+            )
+        } else {
+            menu
+        };
+
+        if !self.rows_editable {
             return menu;
         }
 
@@ -894,24 +912,17 @@ impl ResultDelegate {
         // A copy of the row to finish by hand, beside the row it came from.
         let menu = {
             let report = self.command_reporter();
-            menu.separator().item(
+            let menu = if self.row_has_edits(row_ix) {
+                menu
+            } else {
+                menu.separator()
+            };
+            menu.item(
                 PopupMenuItem::new("Duplicate row").on_click(move |_, window, cx| {
                     report(MenuCommand::Duplicate(row_ix), window, cx)
                 }),
             )
         };
-
-        // Taking a row's typed changes back without discarding the rest of
-        // the tab's.
-        let menu =
-            if self.row_has_edits(row_ix) {
-                let report = self.command_reporter();
-                menu.item(PopupMenuItem::new("Revert row changes").on_click(
-                    move |_, window, cx| report(MenuCommand::RevertRow(row_ix), window, cx),
-                ))
-            } else {
-                menu
-            };
 
         let deleted = self.is_deleted(row_ix);
         let rows = self.mark_for_menu(row_ix);

@@ -261,6 +261,52 @@ fn a_run_is_refused_while_the_result_has_staged_changes(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn commit_is_refused_while_the_result_has_staged_changes(cx: &mut TestAppContext) {
+    let (database, handle) = session_with_objects(cx);
+    run_sql(cx, handle, "begin");
+    run_sql(cx, handle, "select id, name from items order by id");
+
+    let (_, grid) = result_edits(cx, handle);
+    stage_grid_cell(cx, &grid, 0, 1, "pending");
+    focus_grid_entity(cx, &grid);
+    click_in_session(cx, handle, "transaction-commit");
+    cx.run_until_parked();
+
+    let status = handle
+        .update(cx, |session, _, cx| session.active_status_for_test(cx))
+        .unwrap();
+    assert!(status.contains("staged changes"), "{status}");
+    grid.read_with(cx, |grid, cx| {
+        assert_eq!(grid.pending(cx), 1, "the staged edit is still there");
+    });
+    assert_eq!(
+        runtime::block_on(name_of(&database, 1)),
+        Some("alpha".to_string())
+    );
+}
+
+#[gpui_kit::test]
+fn a_result_takes_no_edits_while_a_run_will_replace_it(cx: &mut TestAppContext) {
+    let (_database, handle) = session_with_objects(cx);
+    run_sql(cx, handle, "select id, name from items order by id");
+
+    let (edits, grid) = result_edits(cx, handle);
+    edits.update(cx, |edits, cx| edits.set_run_pending(true, cx));
+    assert!(!grid.read_with(cx, |grid, cx| grid.is_field_editable(0, 1, cx)));
+
+    edits.update(cx, |edits, cx| edits.set_run_pending(false, cx));
+    assert!(grid.read_with(cx, |grid, cx| grid.is_field_editable(0, 1, cx)));
+    stage_grid_cell(cx, &grid, 0, 1, "after");
+    focus_grid_entity(cx, &grid);
+    grid.read_with(cx, |grid, cx| assert_eq!(grid.pending(cx), 1));
+
+    // Held again, the staged edit stays, and undo does not reach it.
+    edits.update(cx, |edits, cx| edits.set_run_pending(true, cx));
+    grid.update(cx, |grid, cx| grid.undo(cx));
+    grid.read_with(cx, |grid, cx| assert_eq!(grid.pending(cx), 1));
+}
+
+#[gpui_kit::test]
 fn confirm_writes_holds_the_write_for_an_answer(cx: &mut TestAppContext) {
     let (database, handle) = session_with_safety(cx, SafetyMode::ConfirmWrites);
     run_sql(cx, handle, "select id, name from items order by id");

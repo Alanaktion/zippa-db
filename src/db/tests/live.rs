@@ -2118,6 +2118,38 @@ async fn live_postgres_a_joined_result_maps_back_to_one_table() {
         .unwrap();
     assert_eq!(bib.rows[0][0].as_deref(), Some("999"));
 
+    // A batch whose second row is gone writes nothing, its first row
+    // included, in a transaction of the tab's own or without one.
+    let batch = || {
+        vec![
+            (
+                "update public.zippa_edit_entries set bib = cast($1 as INT4) \
+                 where id = cast($2 as INT4)"
+                    .to_string(),
+                vec![Some("500".into()), Some("10".into())],
+            ),
+            (
+                "update public.zippa_edit_entries set bib = cast($1 as INT4) \
+                 where id = cast($2 as INT4)"
+                    .to_string(),
+                vec![Some("501".into()), Some("12".into())],
+            ),
+        ]
+    };
+    assert!(pinned.write_rows(batch()).await.is_err());
+    pinned.run_query_with("BEGIN", &[]).await.expect("begin");
+    assert!(pinned.write_rows(batch()).await.is_err());
+    assert_eq!(pinned.state(), crate::db::TxnState::Open);
+    pinned
+        .run_query_with("ROLLBACK", &[])
+        .await
+        .expect("rollback");
+    let bib = connection
+        .run_query("SELECT bib FROM zippa_edit_entries WHERE id = 10")
+        .await
+        .unwrap();
+    assert_eq!(bib.rows[0][0].as_deref(), Some("101"));
+
     let sql = "SELECT race_id, count(*) FROM zippa_edit_entries GROUP BY race_id";
     let result = pinned.run_query_with(sql, &[]).await.expect(sql);
     assert!(matches!(
@@ -2185,6 +2217,34 @@ async fn live_mysql_a_joined_result_maps_back_to_one_table() {
         .await
         .unwrap();
     assert_eq!(bib.rows[0][0].as_deref(), Some("999"));
+
+    // A batch whose second row is gone writes nothing, its first row
+    // included, in a transaction of the tab's own or without one.
+    let batch = || {
+        vec![
+            (
+                "update zippa_edit_entries set bib = ? where id = ?".to_string(),
+                vec![Some("500".into()), Some("10".into())],
+            ),
+            (
+                "update zippa_edit_entries set bib = ? where id = ?".to_string(),
+                vec![Some("501".into()), Some("12".into())],
+            ),
+        ]
+    };
+    assert!(pinned.write_rows(batch()).await.is_err());
+    pinned.run_query_with("BEGIN", &[]).await.expect("begin");
+    assert!(pinned.write_rows(batch()).await.is_err());
+    assert_eq!(pinned.state(), crate::db::TxnState::Open);
+    pinned
+        .run_query_with("ROLLBACK", &[])
+        .await
+        .expect("rollback");
+    let bib = connection
+        .run_query("SELECT bib FROM zippa_edit_entries WHERE id = 10")
+        .await
+        .unwrap();
+    assert_eq!(bib.rows[0][0].as_deref(), Some("101"));
 
     drop(pinned);
     for sql in [

@@ -639,7 +639,9 @@ impl DataGrid {
     /// Whether the owner is allowed to write this result back.
     pub fn set_editable(&mut self, editable: bool, cx: &mut Context<Self>) {
         self.table.update(cx, |table, cx| {
-            if table.delegate().editable == editable {
+            // Turning editing off always drops what is staged, even when a
+            // hold (`set_held`) already had it off.
+            if editable && table.delegate().editable {
                 return;
             }
             let delegate = table.delegate_mut();
@@ -655,6 +657,21 @@ impl DataGrid {
         if !editable {
             self.forget_history(cx);
         }
+    }
+
+    /// Take no changes for now (`true`), keeping what is staged and the
+    /// undo history, as while the owner's write is out; `false` takes
+    /// changes again. A cell being typed into is folded in first.
+    pub fn set_held(&mut self, held: bool, cx: &mut Context<Self>) {
+        if held {
+            self.commit_editor(cx);
+        }
+        self.table.update(cx, |table, cx| {
+            let delegate = table.delegate_mut();
+            delegate.editable = !held;
+            delegate.editing = None;
+            cx.notify();
+        });
     }
 
     /// Narrow what an editable result allows: whether rows can be added

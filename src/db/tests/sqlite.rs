@@ -261,6 +261,30 @@ async fn sqlite_traces_a_result_back_to_its_table() {
         Editability::ReadOnly(reason) => panic!("read-only: {reason}"),
     }
 
+    // A view that groups its table reports the table's own columns: the
+    // statement naming only the view is what keeps it read-only.
+    connection
+        .execute(
+            "create view item_totals as select id, name, count(*) as n from items group by id",
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+    let sql = "select id, name from item_totals";
+    let result = connection.run_query(sql).await.unwrap();
+    match connection.edit_target(sql, &result.sources).await {
+        Editability::ReadOnly(reason) => assert!(reason.contains("through a view"), "{reason}"),
+        Editability::Editable(target) => panic!("editable: {target:?}"),
+    }
+
+    // An aliased self-join reports the same table for every column.
+    let sql = "select a.name, b.id from items a join items b on b.id = a.id";
+    let result = connection.run_query(sql).await.unwrap();
+    match connection.edit_target(sql, &result.sources).await {
+        Editability::ReadOnly(reason) => assert!(reason.contains("more than once"), "{reason}"),
+        Editability::Editable(target) => panic!("editable: {target:?}"),
+    }
+
     // A view's columns trace back to its table, but the view's own rows
     // still need the key in the result.
     let sql = "select name from named_items";

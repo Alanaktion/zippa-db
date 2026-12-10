@@ -25,7 +25,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window, div};
+use gpui_kit::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, Task, Window, div};
 
 use crate::db::query::{Cell, QueryResult, is_blob_type};
 use crate::db::result_edit::{EditTarget, Editability};
@@ -90,6 +90,12 @@ pub(crate) struct ResultEdits {
     /// dropped.
     shown: u64,
     committing: bool,
+    /// The write out on the server, held so closing the tab stops it rather
+    /// than leaving it to commit after the tab is gone.
+    writing: Option<Task<()>>,
+    /// Whether the tab has a run out that will replace this result: the
+    /// grid takes no changes meanwhile, since they would be dropped with it.
+    run_pending: bool,
     clock: ElapsedTicker,
     confirming: Option<Write>,
     notice: Option<String>,
@@ -108,6 +114,8 @@ impl ResultEdits {
             state: EditState::None,
             shown: 0,
             committing: false,
+            writing: None,
+            run_pending: false,
             clock: ElapsedTicker::default(),
             confirming: None,
             notice: None,
@@ -144,6 +152,9 @@ impl ResultEdits {
         cx: &mut Context<Self>,
     ) {
         self.shown += 1;
+        self.run_pending = false;
+        self.writing = None;
+        self.committing = false;
         self.confirming = None;
         self.notice = None;
         self.error = None;
@@ -212,6 +223,9 @@ impl ResultEdits {
     /// database changed.
     pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
         self.shown += 1;
+        self.run_pending = false;
+        self.writing = None;
+        self.committing = false;
         self.state = EditState::None;
         self.pinned = None;
         self.result = QueryResult::default();
@@ -235,7 +249,11 @@ impl ResultEdits {
     fn adopt(&mut self, answer: Editability, cx: &mut Context<Self>) {
         self.state = match answer {
             Editability::Editable(target) => {
-                self.open_grid(&target, cx);
+                // A run started since: the grid opens only if it fails and
+                // this result stays.
+                if !self.run_pending {
+                    self.open_grid(&target, cx);
+                }
                 EditState::Editable(target)
             }
             Editability::ReadOnly(reason) => EditState::ReadOnly(reason),
@@ -250,6 +268,38 @@ impl ResultEdits {
             grid.set_editable(true, cx);
             grid.set_edit_scope(rows, read_only, cx);
         });
+    }
+
+    /// The tab started a run that will replace this result (`true`), or
+    /// the run ended without one (`false`). Meanwhile the grid takes no
+    /// changes — it has none staged, or the run would have been refused —
+    /// so nothing typed into it is dropped when the new rows land.
+    pub(crate) fn set_run_pending(&mut self, pending: bool, cx: &mut Context<Self>) {
+        if self.run_pending == pending {
+            return;
+        }
+        self.run_pending = pending;
+        if let Some(target) = self.target().cloned() {
+            if pending {
+                self.grid.update(cx, |grid, cx| grid.set_held(true, cx));
+            } else if !self.committing {
+                self.open_grid(&target, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Stop a write that is out, as the tab closes: the server is asked to
+    /// stop the statement, and the connection is closed, rolling the
+    /// write's transaction back.
+    pub(crate) fn abort_write(&mut self, cx: &mut Context<Self>) {
+        if self.writing.take().is_some() {
+            if let Some(pinned) = self.pinned.as_ref().filter(|pin| pin.is_busy()) {
+                pinned.cancel();
+            }
+            self.committing = false;
+            cx.notify();
+        }
     }
 
     fn target(&self) -> Option<&EditTarget> {
@@ -343,7 +393,14 @@ impl ResultEdits {
             return;
         }
 
-        let table = qualified_name(target.schema.as_deref(), &target.table, engine);
+        // sqlx leaves SQLite's `main` off a column's table; written bare,
+        // a `temp` table of the same name on the tab's connection would
+        // take the write instead.
+        let schema = match (&target.schema, engine) {
+            (None, crate::db::Engine::Sqlite) => Some("main"),
+            (schema, _) => schema.as_deref(),
+        };
+        let table = qualified_name(schema, &target.table, engine);
         let mut statements = Vec::new();
         for row in &staged {
             let key = self.key_for(&target, row.row, engine);
@@ -458,21 +515,31 @@ impl ResultEdits {
         self.clock.start();
         self.error = None;
         self.notice = None;
+        // Nothing may change under the write: what it lands is put back
+        // into these overlays, and a change made meanwhile would be lost.
+        self.grid.update(cx, |grid, cx| grid.set_held(true, cx));
         cx.notify();
 
         let statements = write.statements.clone();
         let shown = self.shown;
-        let task = runtime::spawn(async move { pinned.write_rows(statements).await });
-        cx.spawn(async move |this, cx| {
+        let task =
+            runtime::spawn(async move { pinned.write_rows(statements).await }).abort_on_drop();
+        self.writing = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             this.update(cx, |this, cx| {
                 this.committing = false;
+                this.writing = None;
                 // A new run replaced the rows while the write was out: it
                 // landed on the server all the same, but these are not the
                 // rows it was about.
                 if this.shown != shown {
                     cx.notify();
                     return;
+                }
+                if let Some(target) = this.target().cloned()
+                    && !this.run_pending
+                {
+                    this.open_grid(&target, cx);
                 }
                 match result {
                     Ok(Ok(())) => this.settle(write, cx),
@@ -486,8 +553,7 @@ impl ResultEdits {
                 cx.notify();
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     /// Put what a write did into the rows in hand.
@@ -573,6 +639,10 @@ impl ResultEdits {
 
     /// Throw every staged change away. Undo brings it back.
     pub(crate) fn discard(&mut self, cx: &mut Context<Self>) {
+        // What a write that is out lands is put back over these overlays.
+        if self.committing {
+            return;
+        }
         self.grid.update(cx, |grid, cx| grid.discard(cx));
         self.confirming = None;
         self.notice = None;
