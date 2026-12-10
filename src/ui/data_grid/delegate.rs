@@ -125,6 +125,8 @@ pub(super) struct ResultDelegate {
     pub(super) editor: Entity<InputState>,
 }
 
+/// Typed cells by `(source row, column)`, as `ResultDelegate::edits` keeps them.
+pub(super) type StagedEdits = HashMap<(usize, usize), Cell>;
 /// Stands in for a cell a row does not have: past the end of a short row, or
 /// a column nobody typed into on a draft.
 static MISSING: Cell = None;
@@ -1343,6 +1345,30 @@ impl ResultDelegate {
 
     /// Stage `value` on a cell, or drop the edit when it matches the row as
     /// loaded, so typing a value back the way it was leaves nothing to write.
+    /// The edits and drafts [`Self::stage`] would leave, worked out on
+    /// copies so nothing on screen changes.
+    pub(super) fn staged_as_if(
+        &self,
+        row_ix: usize,
+        col_ix: usize,
+        value: Cell,
+    ) -> (StagedEdits, Vec<HashMap<usize, Cell>>) {
+        let mut edits = self.edits.clone();
+        let mut drafts = self.drafts.clone();
+        if let Some(draft) = self.draft(row_ix) {
+            if let Some(draft) = drafts.get_mut(draft) {
+                draft.insert(col_ix, value);
+            }
+        } else if let Some(source) = self.source(row_ix) {
+            if self.baseline(row_ix, col_ix) == &value {
+                edits.remove(&(source, col_ix));
+            } else {
+                edits.insert((source, col_ix), value);
+            }
+        }
+        (edits, drafts)
+    }
+
     pub(super) fn stage(&mut self, row_ix: usize, col_ix: usize, value: Cell) {
         // A draft has no loaded value behind it: what is typed is what the
         // `INSERT` carries, and typing nothing leaves the column out of it.

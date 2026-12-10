@@ -926,3 +926,30 @@ fn a_confirming_connection_still_asks_after_the_preview(cx: &mut TestAppContext)
         "with nothing left to write the preview closes"
     );
 }
+
+/// A cell still being typed into is in the open preview, as Apply would
+/// fold it in, without being finished by the preview.
+#[gpui_kit::test]
+fn the_sql_preview_includes_the_cell_being_typed(cx: &mut TestAppContext) {
+    let (_database, handle, view) = table_view_with_safety(cx, SafetyMode::Staged);
+    cx.run_until_parked();
+
+    stage_cell(cx, &view, 0, 1, "first");
+    focus_grid(cx, &view);
+    cx.run_until_parked();
+    click_in_session(cx, handle, "preview-sql");
+    cx.run_until_parked();
+
+    // Typed over again, the editor left open.
+    stage_cell(cx, &view, 0, 1, "second");
+    let preview = view
+        .read_with(cx, |view, _| view.sql_preview_for_test())
+        .expect("the preview should still be open");
+    assert!(preview.contains("'second'"), "{preview}");
+    assert!(!preview.contains("'first'"), "{preview}");
+    let grid = view.read_with(cx, |view, _| view.grid_for_test());
+    assert!(
+        grid.read_with(cx, |grid, cx| grid.staged(cx))[0].cells[0].1 == Some("first".into()),
+        "drawing the preview must not finish the edit"
+    );
+}

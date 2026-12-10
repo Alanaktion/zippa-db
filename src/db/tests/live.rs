@@ -684,6 +684,7 @@ async fn live_postgres_a_terminated_backend_reads_as_a_lost_connection() {
 /// A keepalive notices a backend the server ended while it sat idle: a
 /// query tab's connection is let go (its transaction with it) and the tab's
 /// next run opens a fresh one; a pooled one is replaced without fuss.
+/// Against `compose.yaml`'s `postgres` service.
 #[tokio::test]
 #[ignore = "needs a live Postgres server; see live_postgres_processes_lists_and_kills_another_connection"]
 async fn live_postgres_keepalive_notices_a_backend_ended_while_idle() {

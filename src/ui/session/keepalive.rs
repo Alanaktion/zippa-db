@@ -47,7 +47,9 @@ impl Session {
                     seconds => Duration::from_secs(u64::from(seconds)),
                 };
                 cx.background_executor().timer(wait).await;
-                if seconds == 0 {
+                // Read again: the setting may have been turned off during the
+                // wait.
+                if cx.update(|cx| Settings::global(cx).keepalive_seconds) == 0 {
                     continue;
                 }
                 if this.update(cx, |this, cx| this.keepalive_tick(cx)).is_err() {

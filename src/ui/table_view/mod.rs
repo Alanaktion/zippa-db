@@ -273,6 +273,15 @@ impl TableView {
         cx.subscribe_in(&grid, window, Self::on_sort_requested)
             .detach();
         cx.subscribe_in(&grid, window, Self::on_grid_edit).detach();
+        // A cell being typed into changes what Apply would write, so an open
+        // SQL preview redraws with each keystroke; nothing else needs to.
+        let editor = grid.read(cx).editor().clone();
+        cx.observe(&editor, |this: &mut Self, _, cx| {
+            if this.show_sql {
+                cx.notify();
+            }
+        })
+        .detach();
         cx.subscribe_in(&grid, window, Self::on_grid_navigate)
             .detach();
         cx.subscribe_in(&grid, window, Self::on_grid_export)
@@ -922,10 +931,11 @@ impl TableView {
             Vec::new()
         };
 
-        let staged: Vec<StagedRow> = self
-            .grid
-            .read(cx)
-            .staged(cx)
+        // The open cell editor counts as if finished: Apply folds it in
+        // before building, and the preview must show the same thing without
+        // folding it in while it draws.
+        let (staged, drafts) = self.grid.read(cx).staged_with_editor(cx);
+        let staged: Vec<StagedRow> = staged
             .into_iter()
             .filter(|staged| rows.is_none_or(|rows| rows.contains(&staged.row)))
             .filter(|staged| !deletions.contains(&staged.row))
@@ -933,11 +943,7 @@ impl TableView {
 
         // A row being built by hand belongs to no row of the page, so it is
         // written only when the whole page is.
-        let drafts: Vec<Vec<(usize, Cell)>> = if rows.is_none() {
-            self.grid.read(cx).drafts(cx)
-        } else {
-            Vec::new()
-        };
+        let drafts: Vec<Vec<(usize, Cell)>> = if rows.is_none() { drafts } else { Vec::new() };
 
         if staged.is_empty() && drafts.is_empty() && deletions.is_empty() {
             return Ok(None);

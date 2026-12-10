@@ -7,8 +7,8 @@
 //! connection, and has nothing for a safety mode to weigh. SQLite has no
 //! server, so there is nothing to ping.
 //!
-//! A ping never opens a connection for its own sake. It borrows one that
-//! is already open and idle, so a connection nobody is using (its pool
+//! An ordinary round never opens a connection for its own sake. It borrows
+//! one that is already open and idle, so a connection nobody is using (its pool
 //! closed its idle connections, or a query tab has not run anything) stays
 //! asleep, and a busy one is left to the statement running on it. Only once
 //! an open connection has failed its ping, or the connection is already
@@ -67,7 +67,13 @@ pub(crate) async fn pool<DB: sqlx::Database>(pool: &sqlx::Pool<DB>, probe: bool)
 
     let fresh = async {
         let mut connection = pool.acquire().await?;
-        ping(&mut *connection).await
+        let pinged = ping(&mut *connection).await;
+        if pinged.is_err() {
+            // Handed back, sqlx would ping it again with no time limit,
+            // holding a pool slot on a socket that has stopped answering.
+            connection.close_on_drop();
+        }
+        pinged
     };
     match fresh.await {
         Ok(()) if probe => Keepalive::Alive,
