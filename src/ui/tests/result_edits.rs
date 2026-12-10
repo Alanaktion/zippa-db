@@ -307,6 +307,33 @@ fn a_result_takes_no_edits_while_a_run_will_replace_it(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn switching_results_during_a_run_keeps_the_hold(cx: &mut TestAppContext) {
+    let (_database, handle) = session_with_objects(cx);
+    prepare_editor(
+        cx,
+        handle,
+        "select id, name from items order by id;\nselect id, name from items where id = 1;",
+        0,
+    );
+    press(cx, handle, "secondary-shift-enter");
+    cx.run_until_parked();
+
+    let (edits, grid) = result_edits(cx, handle);
+    edits.update(cx, |edits, cx| edits.set_run_pending(true, cx));
+    handle
+        .update(cx, |session, _, cx| session.pick_result_for_test(0, cx))
+        .unwrap();
+    cx.run_until_parked();
+    assert!(
+        !grid.read_with(cx, |grid, cx| grid.is_field_editable(0, 1, cx)),
+        "the result a run will replace takes no edits, whichever one is shown"
+    );
+
+    edits.update(cx, |edits, cx| edits.set_run_pending(false, cx));
+    assert!(grid.read_with(cx, |grid, cx| grid.is_field_editable(0, 1, cx)));
+}
+
+#[gpui_kit::test]
 fn confirm_writes_holds_the_write_for_an_answer(cx: &mut TestAppContext) {
     let (database, handle) = session_with_safety(cx, SafetyMode::ConfirmWrites);
     run_sql(cx, handle, "select id, name from items order by id");
