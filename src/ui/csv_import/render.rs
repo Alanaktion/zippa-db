@@ -177,22 +177,24 @@ impl CsvImportView {
             .gap_3()
             .items_center()
             .child(
-                RadioGroup::horizontal("csv-target-mode")
-                    .selected_index(Some(selected))
-                    .on_change(cx.listener(|this, index: &usize, window, cx| {
-                        let mode = if *index == 0 {
-                            Mode::Existing
-                        } else {
-                            Mode::New
-                        };
-                        this.set_mode(mode, window, cx);
-                    }))
-                    .child(
-                        Radio::new("csv-target-existing")
-                            .label("Existing table")
-                            .disabled(self.tables.is_empty()),
-                    )
-                    .child(Radio::new("csv-target-new").label("New table")),
+                div().flex_none().child(
+                    RadioGroup::horizontal("csv-target-mode")
+                        .selected_index(Some(selected))
+                        .on_change(cx.listener(|this, index: &usize, window, cx| {
+                            let mode = if *index == 0 {
+                                Mode::Existing
+                            } else {
+                                Mode::New
+                            };
+                            this.set_mode(mode, window, cx);
+                        }))
+                        .child(
+                            Radio::new("csv-target-existing")
+                                .label("Existing table")
+                                .disabled(self.tables.is_empty()),
+                        )
+                        .child(Radio::new("csv-target-new").label("New table")),
+                ),
             )
             .child(match self.mode {
                 Mode::Existing => div()
