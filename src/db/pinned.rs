@@ -199,6 +199,61 @@ impl PinnedConnection {
         result
     }
 
+    /// Write a query result's staged edits back, one generated statement at
+    /// a time, each of which must match exactly one row.
+    ///
+    /// On the tab's own connection rather than the pool, so the rows it read
+    /// inside an open transaction are the rows it writes, inside the same
+    /// transaction — and a lock it holds does not leave the write waiting on
+    /// itself. With no transaction open each statement commits as it runs,
+    /// the way a table tab's writes do; a failure says which one stopped,
+    /// and the ones before it stay written. Logged for the console as the
+    /// app's own SQL, and kept out of the query history: the user typed
+    /// cells, not these statements.
+    pub async fn write_rows(&self, statements: Vec<(String, Vec<Cell>)>) -> Result<()> {
+        self.connection
+            .refuse_read_only("the edits were not written")?;
+        let mut guard = self.lock().await?;
+        let mut outcome = Ok(());
+        for (position, (sql, params)) in statements.into_iter().enumerate() {
+            let started = Instant::now();
+            let result = guard.fetch_with(&sql, params).await;
+            guard.note(&sql, result.as_ref().err());
+            let logged = match &result {
+                Ok(result) => QueryOutcome::Affected(result.affected.unwrap_or_default()),
+                Err(error) => QueryOutcome::Error(crate::db::health::describe(error)),
+            };
+            self.connection
+                .log(&sql, QuerySource::Internal, started.elapsed(), logged);
+            match result {
+                Ok(result) => {
+                    let affected = result.affected.unwrap_or_default();
+                    if affected != 1 {
+                        outcome = Err(anyhow!(
+                            "row {} matched {affected} rows instead of one; \
+                             it may have changed since it was read",
+                            position + 1
+                        ));
+                        break;
+                    }
+                }
+                Err(error) => {
+                    outcome = Err(error);
+                    break;
+                }
+            }
+        }
+        if outcome
+            .as_ref()
+            .is_err_and(|error| ConnectionTrouble::of(error).is_some())
+        {
+            guard.discard();
+        } else {
+            guard.settle().await;
+        }
+        outcome
+    }
+
     async fn fetch_with(&self, sql: &str, params: Vec<Cell>) -> Result<QueryResult> {
         let mut guard = self.lock().await?;
         let result = guard.fetch_with(sql, params).await;

@@ -47,6 +47,9 @@ impl Session {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if refuse_over_staged_edits(panel, cx) {
+            return;
+        }
         if self.connection.config.safety.confirms_writes()
             && statement::first_write(&sql, self.connection.config.engine).is_some()
         {
@@ -78,6 +81,9 @@ impl Session {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if refuse_over_staged_edits(panel, cx) {
+            return;
+        }
         let writes = statement::first_write(&sql, self.connection.config.engine).is_some();
         let confirm = self.connection.config.safety.confirms_writes() && writes;
 
@@ -551,7 +557,7 @@ impl Session {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((editor, grid)) = panel.read(cx).query_parts() else {
+        let Some((editor, edits)) = panel.read(cx).query_parts() else {
             return;
         };
         editor.update(cx, |editor, cx| editor.set_running(false, cx));
@@ -561,7 +567,7 @@ impl Session {
             panel.show_pane_error(message.clone());
             cx.notify();
         });
-        grid.update(cx, |grid, cx| grid.clear(cx));
+        edits.update(cx, |edits, cx| edits.clear(cx));
         self.toast_unless_in_front(panel, &message, window, cx);
     }
 
@@ -621,7 +627,7 @@ impl Session {
         sql: String,
         cx: &mut Context<Self>,
     ) {
-        let Some((editor, grid)) = panel.read(cx).query_parts() else {
+        let Some((editor, edits)) = panel.read(cx).query_parts() else {
             return;
         };
 
@@ -680,12 +686,10 @@ impl Session {
         // buffer: the variables change the text in between.
         let sent = (sql.clone(), variables.clone(), typed.len());
         let engine = self.connection.config.engine;
-        let task = runtime::spawn(async move {
-            pinned
-                .run_query_recorded(&sql, &typed, &variables)
-                .await
-                .map(|result| vec![result])
-        });
+        let task =
+            runtime::spawn(
+                async move { pinned.run_query_recorded(&sql, &typed, &variables).await },
+            );
         panel.update(cx, |panel, _| panel.set_running(task.abort_handle()));
 
         let weak = panel.downgrade();
@@ -705,12 +709,12 @@ impl Session {
 
                     let mut failed = None;
                     match result {
-                        Ok(Ok(results)) => panel.show_results(results, cx),
+                        Ok(Ok(result)) => panel.show_run_result(result, sent.0.clone(), cx),
                         Ok(Err(error)) => {
                             let message = crate::db::health::describe(&error);
                             panel.set_status(Status::Error(message.clone()));
                             panel.show_pane_error(message.clone());
-                            grid.update(cx, |grid, cx| grid.clear(cx));
+                            edits.update(cx, |edits, cx| edits.clear(cx));
                             failed = Some(message.clone());
                             let (sql, variables, typed) = &sent;
                             let offset = error_location::spot(&error).and_then(|spot| {
@@ -770,6 +774,9 @@ impl Session {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if refuse_over_staged_edits(panel, cx) {
+            return;
+        }
         if analyze
             && !self.connection.config.safety.auto_applies()
             && !self.connection.config.safety.is_read_only()
@@ -835,7 +842,7 @@ impl Session {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((editor, grid)) = panel.read(cx).query_parts() else {
+        let Some((editor, edits)) = panel.read(cx).query_parts() else {
             return;
         };
 
@@ -857,7 +864,7 @@ impl Session {
                         panel.show_pane_error(message.clone());
                         cx.notify();
                     });
-                    grid.update(cx, |grid, cx| grid.clear(cx));
+                    edits.update(cx, |edits, cx| edits.clear(cx));
                     self.toast_unless_in_front(panel, &message, window, cx);
                     return;
                 }
@@ -905,7 +912,7 @@ impl Session {
                             let message = crate::db::health::describe(&error);
                             panel.set_status(Status::Error(message.clone()));
                             panel.show_pane_error(message.clone());
-                            grid.update(cx, |grid, cx| grid.clear(cx));
+                            edits.update(cx, |edits, cx| edits.clear(cx));
                             failed = Some(message);
                         }
                         // The sender is dropped when the read is given up on,
@@ -944,6 +951,20 @@ impl Session {
 }
 
 /// Mark a script's failed statement in the tab's buffer.
+/// Refuse to run anything in `panel` while its result holds staged changes,
+/// saying so in its status bar: the run's rows would replace them unwritten.
+/// Apply or Discard under the rows settles them — and Discard can be undone.
+fn refuse_over_staged_edits(panel: &Entity<SessionPanel>, cx: &mut App) -> bool {
+    if !panel.read(cx).has_staged_result_edits(cx) {
+        return false;
+    }
+    panel.update(cx, |panel, cx| {
+        panel.set_status(Status::Error(super::panel::STAGED_RESULT_EDITS.into()));
+        cx.notify();
+    });
+    true
+}
+
 fn mark_failure(panel: &Entity<SessionPanel>, failure: &ScriptFailure, cx: &mut App) {
     if let Some((editor, _)) = panel.read(cx).query_parts() {
         editor.update(cx, |editor, cx| {

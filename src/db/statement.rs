@@ -758,6 +758,134 @@ fn transaction_control(words: &[String]) -> bool {
             .any(|word| word == "WRITE" || word == "PREPARED" || WRITING.contains(&word.as_str()))
 }
 
+/// Words that make a result's rows something other than one table row each
+/// — merged, collapsed, or summed over — so writing one back could change
+/// rows nobody saw, or the wrong one.
+const COLLAPSING: [&str; 6] = [
+    "DISTINCT",
+    "GROUP",
+    "HAVING",
+    "UNION",
+    "INTERSECT",
+    "EXCEPT",
+];
+
+/// Aggregate functions on any of the three engines. Without a `GROUP BY`,
+/// MySQL and SQLite still return the other columns beside one — from some
+/// row, not one the statement says — so a call to one is refused too.
+const AGGREGATES: [&str; 22] = [
+    "COUNT",
+    "SUM",
+    "AVG",
+    "MIN",
+    "MAX",
+    "TOTAL",
+    "GROUP_CONCAT",
+    "STRING_AGG",
+    "ARRAY_AGG",
+    "JSON_AGG",
+    "JSONB_AGG",
+    "JSON_OBJECT_AGG",
+    "JSONB_OBJECT_AGG",
+    "JSON_ARRAYAGG",
+    "JSON_OBJECTAGG",
+    "JSON_GROUP_ARRAY",
+    "JSON_GROUP_OBJECT",
+    "BIT_AND",
+    "BIT_OR",
+    "BOOL_AND",
+    "BOOL_OR",
+    "EVERY",
+];
+
+/// Why the rows `sql` returns could not be written back one for one, in
+/// words for the user; `None` when it is a single plain read whose rows
+/// each stand for one row of the tables it reads.
+///
+/// This is about the statement's shape only. Which table a column came from,
+/// and whether its key is there, is the driver's to say
+/// ([`crate::db::query::ColumnSource`]); a statement that passes here can
+/// still be read-only for that. The check is deliberately blunt: a
+/// `DISTINCT`, `GROUP BY`, set operation, or aggregate anywhere in the
+/// statement — a subquery included — refuses it, since the driver reports
+/// a column read through one as if it were the table's own.
+pub fn edit_blocker(sql: &str, engine: Engine) -> Option<String> {
+    let mut statements = statements(sql, engine)
+        .into_iter()
+        .filter(|(words, _, _)| !words.is_empty());
+    let Some((words, _, _)) = statements.next() else {
+        return Some("there is no statement behind it".into());
+    };
+    if statements.next().is_some() {
+        return Some("it came from more than one statement".into());
+    }
+    let first = words.first().map(String::as_str).unwrap_or("");
+    if !reads(&words) || !(first == "SELECT" || first == "WITH") {
+        return Some("only a SELECT's rows can be edited".into());
+    }
+    if let Some(word) = words
+        .iter()
+        .find(|word| COLLAPSING.contains(&word.as_str()))
+    {
+        let word = if word == "GROUP" {
+            "GROUP BY"
+        } else {
+            word.as_str()
+        };
+        return Some(format!(
+            "it uses {word}, so its rows are not one table row each"
+        ));
+    }
+    if let Some(name) = called_functions(sql, engine)
+        .into_iter()
+        .find(|name| AGGREGATES.contains(&name.as_str()))
+    {
+        return Some(format!(
+            "it calls {}(), so its rows are not one table row each",
+            name.to_ascii_lowercase()
+        ));
+    }
+    None
+}
+
+/// The names `sql` calls as functions, at any depth, upper-cased: every
+/// word followed by an opening parenthesis, comments and quoted text
+/// skipped.
+fn called_functions(sql: &str, engine: Engine) -> Vec<String> {
+    let characters: Vec<char> = sql.chars().collect();
+    let mut calls = Vec::new();
+    let mut index = 0;
+    while index < characters.len() {
+        let character = characters[index];
+        let next = characters.get(index + 1).copied();
+        match character {
+            '-' if next == Some('-') => index = skip_until(&characters, index, "\n"),
+            '#' if engine == Engine::MySql => index = skip_until(&characters, index, "\n"),
+            '/' if next == Some('*') => index = skip_until(&characters, index + 2, "*/"),
+            '\'' | '"' | '`' => index = skip_quoted(&characters, index, character, engine),
+            '$' if dollar_tag(&characters, index).is_some() => {
+                #[allow(clippy::expect_used, reason = "the message states the invariant")]
+                let tag = dollar_tag(&characters, index).expect("checked just above");
+                index = skip_until(&characters, index + tag.len(), &tag);
+            }
+            character if character.is_alphanumeric() || character == '_' => {
+                #[allow(clippy::expect_used, reason = "the message states the invariant")]
+                let (word, after) = word_at(&characters, index).expect("a word starts here");
+                let mut look = after;
+                while look < characters.len() && characters[look].is_whitespace() {
+                    look += 1;
+                }
+                if characters.get(look) == Some(&'(') {
+                    calls.push(word.to_ascii_uppercase());
+                }
+                index = after;
+            }
+            _ => index += 1,
+        }
+    }
+    calls
+}
+
 /// Whether one statement, already reduced to its words, only reads.
 fn reads(words: &[String]) -> bool {
     let Some(first) = words.first() else {
@@ -1082,6 +1210,41 @@ fn dollar_tag(characters: &[char], index: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plain_select_has_no_edit_blocker() {
+        for engine in [Engine::Postgres, Engine::MySql, Engine::Sqlite] {
+            assert_eq!(edit_blocker("select id, name from items", engine), None);
+            assert_eq!(
+                edit_blocker("with x as (select id from t) select * from x;", engine),
+                None
+            );
+            // A word that only looks like an aggregate is a column.
+            assert_eq!(
+                edit_blocker("select id, total, max_bib from races", engine),
+                None
+            );
+            assert_eq!(
+                edit_blocker("select 'count(*)' as label, id from t", engine),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn rows_that_are_not_one_table_row_each_block_editing() {
+        let pg = Engine::Postgres;
+        let blocked = |sql: &str| edit_blocker(sql, pg).unwrap_or_default();
+        assert!(blocked("select distinct id from t").contains("DISTINCT"));
+        assert!(blocked("select a, b from t group by a, b").contains("GROUP BY"));
+        assert!(blocked("select id from a union all select id from b").contains("UNION"));
+        assert!(blocked("select id, count (*) from t").contains("count()"));
+        assert!(blocked("select id from t where x in (select max(x) from u)").contains("max()"));
+        assert!(blocked("update t set a = 1").contains("only a SELECT"));
+        assert!(blocked("select 1; select 2").contains("more than one"));
+        assert!(blocked("select id into t2 from t").contains("only a SELECT"));
+        assert!(blocked("").contains("no statement"));
+    }
 
     #[test]
     fn a_statement_names_its_verb_and_table() {

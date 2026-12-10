@@ -9,7 +9,7 @@ use crate::db::query::Cell;
 
 use super::delegate::ResultDelegate;
 
-use super::{DataGrid, GridEdit, GridNavigate};
+use super::{DataGrid, GridNavigate};
 
 impl DataGrid {
     /// Put the keyboard focus on the grid, the way clicking a cell does.
@@ -105,7 +105,7 @@ impl DataGrid {
             table.delegate_mut().discard_draft(draft);
             table.refresh(cx);
         });
-        cx.emit(GridEdit::Staged);
+        self.note_staged(cx);
     }
 
     /// How many rows the grid is showing, drafts included.

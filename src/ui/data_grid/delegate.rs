@@ -58,6 +58,14 @@ pub(super) struct ResultDelegate {
     pub(super) edits: HashMap<(usize, usize), Cell>,
     /// Whether the owner can write this result back at all.
     pub(super) editable: bool,
+    /// Whether rows can be added and deleted, not only typed into. A query
+    /// result joined from several tables edits one table's columns in place
+    /// but has no one row to add or take away.
+    pub(super) rows_editable: bool,
+    /// Columns of an editable result that cannot be typed into, by result
+    /// index, with the reason the header's tooltip gives: another table's
+    /// column, or a computed one.
+    pub(super) read_only_columns: HashMap<usize, String>,
     /// Rows picked out for a row-level action, in display coordinates. This
     /// is the grid's own selection, separate from the table's selected cell.
     pub(super) rows_selected: HashSet<usize>,
@@ -532,7 +540,21 @@ impl TableDelegate for ResultDelegate {
             let text = super::header_text(&name, &type_name, info);
             let primary_key = info.is_some_and(|info| info.primary_key);
             let foreign_key = info.is_some_and(|info| info.references.is_some());
-            let tooltip = text.tooltip;
+            // In a result that can be edited, a column that cannot says so
+            // with a mark and in words, rather than only by refusing a
+            // double click.
+            let read_only = self
+                .editable
+                .then(|| self.read_only_columns.get(&data_ix))
+                .flatten();
+            let label = match read_only {
+                Some(_) => format!("{}, read-only", text.label),
+                None => text.label,
+            };
+            let tooltip = match read_only {
+                Some(reason) => format!("{}\n{reason}", text.tooltip),
+                None => text.tooltip,
+            };
             let muted = cx.theme().muted_foreground;
             // The table leaves room for the sort icon on the right itself.
             let pad = cell_padding();
@@ -546,7 +568,7 @@ impl TableDelegate for ResultDelegate {
                 .when(self.is_numeric_column(data_ix), |header| {
                     header.justify_end()
                 })
-                .aria_label(text.label)
+                .aria_label(label)
                 .aria_description(tooltip.clone())
                 .when(primary_key, |header| {
                     header.child(
@@ -559,6 +581,14 @@ impl TableDelegate for ResultDelegate {
                 .when(foreign_key, |header| {
                     header.child(
                         Icon::new(IconName::Link)
+                            .xsmall()
+                            .flex_none()
+                            .text_color(muted),
+                    )
+                })
+                .when(read_only.is_some(), |header| {
+                    header.child(
+                        Icon::new(IconName::Lock)
                             .xsmall()
                             .flex_none()
                             .text_color(muted),
@@ -836,7 +866,7 @@ impl ResultDelegate {
             menu
         };
 
-        if !self.editable {
+        if !self.editable || !self.rows_editable {
             return menu;
         }
 
@@ -1246,7 +1276,7 @@ impl ResultDelegate {
     /// A binary column and a value the driver could only describe (`<3 bytes>`,
     /// `<XML>`) are shown but not held, so writing one back would lose it.
     pub(super) fn is_editable(&self, row_ix: usize, col_ix: usize) -> bool {
-        if !self.editable {
+        if !self.editable || self.read_only_columns.contains_key(&col_ix) {
             return false;
         }
 

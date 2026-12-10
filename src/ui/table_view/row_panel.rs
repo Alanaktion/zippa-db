@@ -176,6 +176,9 @@ impl RowPanel {
                 self.reseed(moved, window, cx);
             }
             GridEdit::Staged => self.reseed(false, window, cx),
+            // Undo put values back under the fields, the one being typed
+            // into included, so every field takes the row as it now stands.
+            GridEdit::Restored => self.reseed(true, window, cx),
             GridEdit::RowLeft { .. } => {}
         }
     }

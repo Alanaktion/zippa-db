@@ -8,9 +8,9 @@ use crate::db::query::QueryResult;
 use crate::db::result_label::ResultLabel;
 use crate::db::{Engine, PinnedConnection, ScriptProgress, ScriptRun};
 use crate::ui::busy::ElapsedTicker;
-use crate::ui::data_grid::DataGrid;
 use crate::ui::plan_view::PlanView;
 use crate::ui::query_editor::QueryEditor;
+use crate::ui::result_edits::ResultEdits;
 use crate::ui::schema_view::SchemaView;
 use crate::ui::table_view::TableView;
 
@@ -62,7 +62,9 @@ impl Status {
 pub(crate) enum TabContent {
     Query {
         editor: Entity<QueryEditor>,
-        grid: Entity<DataGrid>,
+        /// Draws the result grid, and writes the shown result back, when its rows map to a table's,
+        /// and draws the grid with the line that says whether they do.
+        edits: Entity<ResultEdits>,
         status: Status,
         /// The SQL file the buffer was read from or last written to.
         path: Option<PathBuf>,
@@ -72,6 +74,9 @@ pub(crate) enum TabContent {
         /// What each result's tab says, at the same index: built once when
         /// the results arrive, from the statement behind each.
         labels: Vec<ResultLabel>,
+        /// The SQL behind each result, at the same index, when the run
+        /// knows it: what decides whether that result can be edited.
+        statements: Vec<Option<String>>,
         /// Which of them the grid is showing.
         result: usize,
         /// The error the result pane shows, from a run that failed outright.

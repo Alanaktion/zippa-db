@@ -37,6 +37,7 @@ use crate::ui::data_grid::{Copied, DataGrid};
 use crate::ui::layout::{self, Split};
 use crate::ui::plan_view::PlanView;
 use crate::ui::query_editor::{QueryEditor, QueryEditorEvent};
+use crate::ui::result_edits::{ResultEdits, ResultEditsEvent};
 use crate::ui::schema_view::SchemaView;
 use crate::ui::sql_file;
 use crate::ui::table_view::TableView;
@@ -137,6 +138,11 @@ pub(crate) struct SessionPanel {
     saved_as: Option<String>,
 }
 
+/// Why a run, or another result, is refused while the shown result has
+/// changes staged in it.
+pub(crate) const STAGED_RESULT_EDITS: &str =
+    "the result has staged changes: apply or discard them first";
+
 /// Up to this many results get a segment each on the result bar; more are
 /// picked from a menu.
 const RESULT_SEGMENTS: usize = 8;
@@ -162,17 +168,21 @@ impl SessionPanel {
         let grid = cx.new(|cx| DataGrid::new(engine, window, cx));
         cx.subscribe_in(&grid, window, Self::on_grid_copied)
             .detach();
+        let edits = cx.new(|cx| ResultEdits::new(grid.clone(), window, cx));
+        cx.subscribe_in(&edits, window, Self::on_result_edits)
+            .detach();
 
         Self {
             key,
             title: title.into(),
             content: TabContent::Query {
                 editor,
-                grid,
+                edits,
                 status: Status::Idle,
                 path: None,
                 results: Vec::new(),
                 labels: Vec::new(),
+                statements: Vec::new(),
                 result: 0,
                 error: None,
                 engine,
@@ -308,6 +318,53 @@ impl SessionPanel {
     ) {
         self.set_status(Status::Done(event.message.clone()));
         cx.notify();
+    }
+
+    /// A write from the result's grid landed, or failed.
+    fn on_result_edits(
+        &mut self,
+        _: &Entity<ResultEdits>,
+        event: &ResultEditsEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            // The tab keeps the rows as written, so looking at another
+            // result and back shows them as the server now has them.
+            ResultEditsEvent::Rewritten(rewritten) => {
+                if let TabContent::Query {
+                    results, result, ..
+                } = &mut self.content
+                    && let Some(slot) = results.get_mut(*result)
+                {
+                    *slot = rewritten.clone();
+                }
+            }
+            ResultEditsEvent::Failed(message) => {
+                cx.emit(SessionPanelEvent::Failed(message.clone()))
+            }
+        }
+        cx.notify();
+    }
+
+    /// Whether the query tab's result holds staged changes that a new run,
+    /// or showing another result, would throw away.
+    pub(crate) fn has_staged_result_edits(&self, cx: &App) -> bool {
+        match &self.content {
+            TabContent::Query { edits, .. } => edits.read(cx).has_staged(cx),
+            _ => false,
+        }
+    }
+
+    /// How many rows the tab keeps for the shown result.
+    #[cfg(test)]
+    pub(crate) fn shown_result_rows_for_test(&self) -> Option<usize> {
+        match &self.content {
+            TabContent::Query {
+                results, result, ..
+            } => results.get(*result).map(|result| result.rows.len()),
+            _ => None,
+        }
     }
 
     #[cfg(test)]
@@ -479,8 +536,16 @@ impl SessionPanel {
     pub(crate) fn is_dirty(&self, cx: &App) -> bool {
         match &self.content {
             TabContent::Query {
-                editor, baseline, ..
+                editor,
+                baseline,
+                edits,
+                ..
             } => {
+                // Rows staged in the result are work a close would lose,
+                // as much as an unsaved buffer is.
+                if edits.read(cx).has_staged(cx) {
+                    return true;
+                }
                 let sql = editor.read(cx).sql(cx);
                 if sql.trim().is_empty() && baseline.trim().is_empty() {
                     false
@@ -500,6 +565,7 @@ impl SessionPanel {
     /// survives a database switch.
     pub(crate) fn has_unapplied_changes(&self, cx: &App) -> bool {
         match &self.content {
+            TabContent::Query { edits, .. } => edits.read(cx).has_staged(cx),
             TabContent::Table { view } => view.read(cx).has_staged_edits(cx),
             TabContent::Schema { view } => view.read(cx).is_dirty(cx),
             _ => false,
@@ -563,17 +629,17 @@ impl SessionPanel {
     }
 
     #[cfg(test)]
-    pub(crate) fn grid(&self) -> Option<Entity<DataGrid>> {
+    pub(crate) fn grid(&self, cx: &App) -> Option<Entity<DataGrid>> {
         match &self.content {
-            TabContent::Query { grid, .. } => Some(grid.clone()),
+            TabContent::Query { edits, .. } => Some(edits.read(cx).grid_for_test()),
             _ => None,
         }
     }
 
-    /// The editor and grid entities a run acts on.
-    pub(crate) fn query_parts(&self) -> Option<(Entity<QueryEditor>, Entity<DataGrid>)> {
+    /// The editor a run reads, and the result editor its rows land in.
+    pub(crate) fn query_parts(&self) -> Option<(Entity<QueryEditor>, Entity<ResultEdits>)> {
         match &self.content {
-            TabContent::Query { editor, grid, .. } => Some((editor.clone(), grid.clone())),
+            TabContent::Query { editor, edits, .. } => Some((editor.clone(), edits.clone())),
             _ => None,
         }
     }
@@ -959,6 +1025,17 @@ impl SessionPanel {
         self.show_script_results(results, &[], 0, false, cx);
     }
 
+    /// Put the result of one statement, `sql` as it was sent, in this tab:
+    /// knowing the statement is what lets the result be edited.
+    pub(crate) fn show_run_result(
+        &mut self,
+        result: QueryResult,
+        sql: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_script_results(vec![result], &[sql], 0, false, cx);
+    }
+
     /// [`Self::show_results`] for a run that knows the statement behind each
     /// result, so the result tabs can say what each one is. `statements`
     /// covers the results at the same index; when `failures` is not zero,
@@ -973,22 +1050,28 @@ impl SessionPanel {
         cx: &mut Context<Self>,
     ) {
         let TabContent::Query {
-            grid,
+            edits,
             results: slot,
             labels,
+            statements: sources,
             result,
             engine,
             error,
             show_plan,
             show_chart,
             show_messages,
+            pinned,
             ..
         } = &mut self.content
         else {
             return;
         };
 
-        let grid = grid.clone();
+        let edits = edits.clone();
+        let pinned = pinned.clone();
+        *sources = (0..results.len())
+            .map(|index| statements.get(index).cloned())
+            .collect();
         *labels = results
             .iter()
             .enumerate()
@@ -1021,9 +1104,10 @@ impl SessionPanel {
             TabContent::Query { results, .. } => results.first().cloned(),
             _ => None,
         };
+        let statement = statements.first().cloned();
         match first {
-            Some(result) => grid.update(cx, |grid, cx| grid.set_result(result, cx)),
-            None => grid.update(cx, |grid, cx| grid.clear(cx)),
+            Some(result) => edits.update(cx, |edits, cx| edits.show(result, statement, pinned, cx)),
+            None => edits.update(cx, |edits, cx| edits.clear(cx)),
         }
         cx.notify();
     }
@@ -1031,11 +1115,14 @@ impl SessionPanel {
     /// Show another of the results the last run produced.
     pub(crate) fn show_result(&mut self, which: usize, cx: &mut Context<Self>) {
         let TabContent::Query {
-            grid,
+            edits,
             results,
+            statements,
             result,
             show_chart,
             show_messages,
+            pinned,
+            status,
             ..
         } = &mut self.content
         else {
@@ -1045,7 +1132,18 @@ impl SessionPanel {
         let Some(chosen) = results.get(which).cloned() else {
             return;
         };
-        let grid = grid.clone();
+        // The grid shows one result at a time, and its staged rows belong
+        // to the one it shows.
+        if edits.read(cx).has_staged(cx) {
+            if which != *result {
+                *status = Status::Error(STAGED_RESULT_EDITS.into());
+                cx.notify();
+            }
+            return;
+        }
+        let edits = edits.clone();
+        let statement = statements.get(which).cloned().flatten();
+        let pinned = pinned.clone();
         *result = which;
         // The chart follows the result being shown, unless the new one has
         // nothing to chart — then the grid comes back instead of a chart
@@ -1058,7 +1156,7 @@ impl SessionPanel {
             *show_messages = false;
         }
 
-        grid.update(cx, |grid, cx| grid.set_result(chosen, cx));
+        edits.update(cx, |edits, cx| edits.show(chosen, statement, pinned, cx));
         // Looking at an earlier result while a run is in flight leaves the
         // run's status (and its clock and progress) alone.
         if !self.is_running() {
@@ -1356,9 +1454,10 @@ impl SessionPanel {
         }
         match &mut self.content {
             TabContent::Query {
-                grid,
+                edits,
                 plan,
                 results,
+                statements,
                 result,
                 show_plan,
                 show_chart,
@@ -1369,8 +1468,9 @@ impl SessionPanel {
                 // The tab's connection was to the database being left; the
                 // next run checks one out of the new pool.
                 *pinned = None;
-                let grid = grid.clone();
-                grid.update(cx, |grid, cx| grid.clear(cx));
+                statements.clear();
+                let edits = edits.clone();
+                edits.update(cx, |edits, cx| edits.clear(cx));
                 // A plan belongs to the connection it was read from.
                 *plan = None;
                 // So do the results: the view bar offers Messages for
@@ -2076,7 +2176,7 @@ impl Render for SessionPanel {
         let body = match &self.content {
             TabContent::Query {
                 editor,
-                grid,
+                edits,
                 status,
                 results,
                 result,
@@ -2106,10 +2206,10 @@ impl Render for SessionPanel {
                         (_, true, _, _, Some(plan)) => plan.clone().into_any_element(),
                         (_, _, true, _, _) => match shown {
                             Some(result) => self.render_chart(result, cx),
-                            None => grid.clone().into_any_element(),
+                            None => edits.clone().into_any_element(),
                         },
                         (_, _, _, true, _) => self.render_messages(cx),
-                        _ => grid.clone().into_any_element(),
+                        _ => edits.clone().into_any_element(),
                     };
 
                 v_flex()

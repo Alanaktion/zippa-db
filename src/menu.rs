@@ -148,7 +148,8 @@ fn menus() -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::action("Cancel Query", CancelQuery),
         ]),
-        // Only a table tab answers these; on a query tab's grid they dim.
+        // A table tab answers these, and so does a query tab's result once
+        // its rows map back to a table's; elsewhere they dim.
         Menu::new("Table").items(vec![
             MenuItem::action("Add Row", InsertRow),
             MenuItem::action("Set NULL", SetNull),

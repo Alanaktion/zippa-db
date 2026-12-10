@@ -62,6 +62,7 @@ mod preferences;
 mod process_list;
 mod query_digest;
 mod quick_switcher;
+mod result_edits;
 mod row_panel;
 mod rows;
 mod running;
@@ -749,6 +750,17 @@ fn stage_cell(
     value: &str,
 ) {
     let grid = view.read_with(cx, |view, _| view.grid_for_test());
+    stage_grid_cell(cx, &grid, row, col, value);
+}
+
+/// [`stage_cell`] on any grid: a table tab's, or a query tab's result.
+fn stage_grid_cell(
+    cx: &mut TestAppContext,
+    grid: &Entity<crate::ui::data_grid::DataGrid>,
+    row: usize,
+    col: usize,
+    value: &str,
+) {
     // Editing starts from a click in the grid, which focuses it and selects
     // the cell.
     grid.downgrade()
@@ -767,6 +779,34 @@ fn stage_cell(
         })
         .unwrap();
     cx.run_until_parked();
+}
+
+/// The active query tab's result editor, and the grid it draws.
+fn result_edits(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<Session>,
+) -> (
+    Entity<crate::ui::result_edits::ResultEdits>,
+    Entity<crate::ui::data_grid::DataGrid>,
+) {
+    let edits = handle
+        .update(cx, |session, _, cx| {
+            session.active_result_edits_for_test(cx)
+        })
+        .unwrap()
+        .expect("a query tab has a result editor");
+    let grid = edits.read_with(cx, |edits, _| edits.grid_for_test());
+    (edits, grid)
+}
+
+/// Put the focus on a grid, with any open cell editor folded in.
+fn focus_grid_entity(cx: &mut TestAppContext, grid: &Entity<crate::ui::data_grid::DataGrid>) {
+    grid.downgrade()
+        .update_in(cx, |grid, window, cx| {
+            grid.commit_editor(cx);
+            grid.focus_for_test(window, cx);
+        })
+        .unwrap();
 }
 
 /// Put the focus back on the grid itself, the way clicking out of a cell

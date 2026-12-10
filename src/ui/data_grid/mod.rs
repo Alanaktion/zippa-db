@@ -40,6 +40,7 @@ mod layout;
 mod paste;
 #[cfg(test)]
 mod test_support;
+mod undo;
 
 use delegate::ResultDelegate;
 use layout::{measure_columns, widen_for_marks};
@@ -160,6 +161,10 @@ pub enum GridEdit {
     /// The keyboard's row changed, or was reset by a new page. `None` when no
     /// row has it.
     RowFocused(Option<usize>),
+    /// Undo or redo put the staged changes back as they were at an earlier
+    /// step. Anything built from the staged changes before it — a write
+    /// waiting on a confirmation — is about changes that are gone.
+    Restored,
 }
 
 /// What a row shown in the grid is, for an owner that lays one out apart from it.
@@ -258,6 +263,12 @@ pub struct DataGrid {
     placeholder: gpui_kit::SharedString,
     /// The cell editor, shared with the delegate that renders it.
     editor: Entity<InputState>,
+    /// What the staged changes were before each change, newest last, for
+    /// undo; and what an undo took back, for redo. See [`undo`].
+    undo: Vec<undo::Overlay>,
+    redo: Vec<undo::Overlay>,
+    /// The staged changes as of the last one recorded.
+    recorded: undo::Overlay,
 }
 
 impl Focusable for DataGrid {
@@ -306,7 +317,7 @@ impl DataGrid {
                 let Some(grid) = grid.upgrade() else {
                     return;
                 };
-                grid.update(cx, |_, cx| cx.emit(GridEdit::Staged));
+                grid.update(cx, |grid, cx| grid.note_staged(cx));
             }
         });
 
@@ -398,6 +409,8 @@ impl DataGrid {
                     report_sort,
                     edits: HashMap::new(),
                     editable: false,
+                    rows_editable: true,
+                    read_only_columns: HashMap::new(),
                     rows_selected: HashSet::new(),
                     anchor: None,
                     sweeping: None,
@@ -469,6 +482,9 @@ impl DataGrid {
             loading: false,
             placeholder: "Run a query to see results".into(),
             editor,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            recorded: undo::Overlay::default(),
         }
     }
 
@@ -614,6 +630,12 @@ impl DataGrid {
         self.table.read(cx).delegate().editable
     }
 
+    /// Whether rows can be added to and deleted from this result.
+    pub fn can_change_rows(&self, cx: &App) -> bool {
+        let delegate = self.table.read(cx).delegate();
+        delegate.editable && delegate.rows_editable
+    }
+
     /// Whether the owner is allowed to write this result back.
     pub fn set_editable(&mut self, editable: bool, cx: &mut Context<Self>) {
         self.table.update(cx, |table, cx| {
@@ -629,6 +651,35 @@ impl DataGrid {
                 delegate.deletions.clear();
             }
             cx.notify();
+        });
+        if !editable {
+            self.forget_history(cx);
+        }
+    }
+
+    /// Narrow what an editable result allows: whether rows can be added
+    /// and deleted, and which columns cannot be typed into, with why (the
+    /// header shows a lock mark and the reason). A table tab leaves these
+    /// as they start — every row and column — and a query result sets them
+    /// from what its columns map back to.
+    pub fn set_edit_scope(
+        &mut self,
+        rows: bool,
+        read_only: HashMap<usize, String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.table.update(cx, |table, cx| {
+            let delegate = table.delegate_mut();
+            if delegate.rows_editable == rows && delegate.read_only_columns == read_only {
+                return;
+            }
+            delegate.rows_editable = rows;
+            delegate.read_only_columns = read_only;
+            if !rows {
+                delegate.drafts.clear();
+                delegate.deletions.clear();
+            }
+            table.refresh(cx);
         });
     }
 
@@ -762,7 +813,7 @@ impl DataGrid {
             table.delegate_mut().stage(row_ix, col_ix, None);
             cx.notify();
         });
-        cx.emit(GridEdit::Staged);
+        self.note_staged(cx);
     }
 
     /// Carry out a command from the row menu, on the cell or row it was
@@ -784,7 +835,7 @@ impl DataGrid {
                     table.delegate_mut().stage(row, col, None);
                     cx.notify();
                 });
-                cx.emit(GridEdit::Staged);
+                self.note_staged(cx);
             }
             MenuCommand::Revert(..) | MenuCommand::RevertRow(_) => {
                 let (row, col) = match command {
@@ -797,7 +848,7 @@ impl DataGrid {
                     table.delegate_mut().revert(row, col);
                     cx.notify();
                 });
-                cx.emit(GridEdit::Staged);
+                self.note_staged(cx);
             }
             MenuCommand::Filter { row, col, exclude } => {
                 let delegate = self.table.read(cx).delegate();
@@ -821,7 +872,7 @@ impl DataGrid {
     /// with the editor left closed. Values the grid only describes are left
     /// out, so the server fills those columns as it would any untyped one.
     pub fn add_draft_from(&mut self, row: usize, skip: &HashSet<usize>, cx: &mut Context<Self>) {
-        if !self.table.read(cx).delegate().editable {
+        if !self.can_change_rows(cx) {
             return;
         }
         self.commit_editor(cx);
@@ -839,7 +890,7 @@ impl DataGrid {
             delegate.drafts.push(draft);
             table.refresh(cx);
         });
-        cx.emit(GridEdit::Staged);
+        self.note_staged(cx);
     }
 
     /// Fold whatever is in the open editor into the staged edits.
@@ -860,7 +911,7 @@ impl DataGrid {
             delegate.stage(row_ix, col_ix, value);
             cx.notify();
         });
-        cx.emit(GridEdit::Staged);
+        self.note_staged(cx);
     }
 
     /// Close the editor, keeping the cell as it was.
@@ -887,7 +938,7 @@ impl DataGrid {
 
     /// Start a row the user fills in by hand, below the ones on screen.
     pub fn add_draft(&mut self, cx: &mut Context<Self>) {
-        if !self.table.read(cx).delegate().editable {
+        if !self.can_change_rows(cx) {
             return;
         }
         self.commit_editor(cx);
@@ -895,7 +946,7 @@ impl DataGrid {
             table.delegate_mut().drafts.push(HashMap::new());
             table.refresh(cx);
         });
-        cx.emit(GridEdit::Staged);
+        self.note_staged(cx);
     }
 
     /// The rows being built by hand, each one the cells typed into it.
@@ -1153,7 +1204,7 @@ impl DataGrid {
             table.delegate_mut().stage(row_ix, col_ix, value);
             cx.notify();
         });
-        cx.emit(GridEdit::Staged);
+        self.note_staged(cx);
     }
 
     /// Stage a file's bytes on a blob cell, addressed by the result row and
@@ -1214,7 +1265,7 @@ impl DataGrid {
             true
         });
         if staged {
-            cx.emit(GridEdit::Staged);
+            self.note_staged(cx);
         }
         staged
     }
@@ -1230,16 +1281,16 @@ impl DataGrid {
     }
 
     fn set_selected_deleted(&mut self, deleted: bool, cx: &mut Context<Self>) {
+        if !self.can_change_rows(cx) {
+            return;
+        }
         self.table.update(cx, |table, cx| {
-            if !table.delegate().editable {
-                return;
-            }
             table.delegate_mut().set_deleted(deleted);
             // Deleting can drop a row being built, so the table is rebuilt
             // rather than redrawn: it caches how many rows there are.
             table.refresh(cx);
         });
-        cx.emit(GridEdit::Staged);
+        self.note_staged(cx);
     }
 
     /// Rows marked for deletion, as indices into the result's own rows.
@@ -1346,7 +1397,7 @@ impl DataGrid {
             }
             cx.notify();
         });
-        cx.emit(GridEdit::Staged);
+        self.note_staged(cx);
     }
 
     /// Whether the row shown at `row_ix` is loaded, being built, or on its way out.
@@ -1389,6 +1440,10 @@ impl DataGrid {
             }
             cx.notify();
         });
+        // What was written is the server's now: undo never reaches past it,
+        // so taking back a later edit cannot quietly re-stage one that went
+        // out.
+        self.forget_history(cx);
         cx.emit(GridEdit::Staged);
     }
 
@@ -1423,7 +1478,7 @@ impl DataGrid {
             delegate.deletions.clear();
             table.refresh(cx);
         });
-        cx.emit(GridEdit::Staged);
+        self.note_staged(cx);
     }
 
     pub fn set_result(&mut self, result: QueryResult, cx: &mut Context<Self>) {
@@ -1502,9 +1557,11 @@ impl DataGrid {
             delegate.rows_selected.clear();
             delegate.anchor = None;
             delegate.sweeping = None;
+            delegate.read_only_columns.clear();
             table.clear_selection(cx);
             table.refresh(cx);
         });
+        self.forget_history(cx);
         cx.emit(GridEdit::RowFocused(None));
         cx.notify();
     }
@@ -1536,9 +1593,11 @@ impl DataGrid {
             delegate.rows_selected.clear();
             delegate.anchor = None;
             delegate.sweeping = None;
+            delegate.read_only_columns.clear();
             table.clear_selection(cx);
             table.refresh(cx);
         });
+        self.forget_history(cx);
         cx.emit(GridEdit::RowFocused(None));
         cx.notify();
     }
@@ -1606,6 +1665,8 @@ impl Render for DataGrid {
             .on_action(cx.listener(Self::on_extend_up))
             .on_action(cx.listener(Self::on_extend_down))
             .on_action(cx.listener(Self::on_paste))
+            .on_action(cx.listener(Self::on_undo))
+            .on_action(cx.listener(Self::on_redo))
             .on_key_down(cx.listener(Self::on_key_down))
             // Releasing the button ends a sweep across the pick boxes, so a
             // later drag that happens to pass over them picks nothing up.
