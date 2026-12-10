@@ -2064,3 +2064,274 @@ async fn live_mysql_estimates_and_counts_a_tables_rows() {
         .expect("dropping the table failed");
     connection.close().await;
 }
+
+/// A CSV import into a Postgres table with an identity key, a bounded
+/// `varchar`, a boolean, and a `timestamptz`: the identity is left to the
+/// server, a value too long for its column is refused (not cut short by
+/// the cast), and the bad row is pinned to its line while the rest go in.
+/// Against `compose.yaml`'s `postgres` service.
+#[tokio::test]
+#[ignore = "needs a live Postgres server; see the doc comment"]
+async fn live_postgres_a_csv_import_casts_each_column_and_skips_a_bad_row() {
+    use crate::db::OnError;
+    use crate::db::import::delimited::CsvOptions;
+    use crate::db::import::mapping::{
+        OnConflict, TableImport, TargetTable, ValueOptions, auto_map,
+    };
+
+    let connection = live_postgres("ZIPPA_TEST_POSTGRES_URL", "app").await;
+    connection
+        .execute("DROP TABLE IF EXISTS zippa_csv_import", vec![])
+        .await
+        .expect("could not clear the fixture");
+    connection
+        .execute(
+            "CREATE TABLE zippa_csv_import (\
+             id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, \
+             code varchar(3) NOT NULL, active boolean, amount numeric(10,2), \
+             seen timestamptz, note text DEFAULT 'none')",
+            vec![],
+        )
+        .await
+        .expect("could not create the fixture");
+
+    let columns = connection
+        .import_columns(&table("zippa_csv_import"))
+        .await
+        .expect("could not read the columns");
+    assert!(columns[0].generated, "an ALWAYS identity cannot be written");
+    assert!(columns[1].required());
+    assert!(columns[5].has_default);
+
+    let path = env::temp_dir().join(format!("zippa-csv-{}.csv", Uuid::new_v4()));
+    std::fs::write(
+        &path,
+        "code,active,amount,seen\n\
+         abc,yes,1.50,2024-01-02T03:04:05Z\n\
+         toolong,no,2,\n\
+         def,,3,\n",
+    )
+    .expect("could not write the file");
+    let headers = ["code", "active", "amount", "seen"].map(str::to_string);
+    let sources = auto_map(&columns, &headers, true);
+    let import = TableImport {
+        path: path.clone(),
+        csv: CsvOptions::default(),
+        values: ValueOptions::default(),
+        table: TargetTable {
+            schema: None,
+            name: "zippa_csv_import".into(),
+            create: false,
+        },
+        columns: columns.into_iter().zip(sources).collect(),
+        on_error: OnError::Continue,
+        on_conflict: OnConflict::Fail,
+        empty_first: false,
+    };
+    assert!(import.problems().is_empty(), "{:?}", import.problems());
+
+    // A check first: the same failure, and nothing kept.
+    let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let check = connection
+        .import_table(import.clone(), Some(100), sender)
+        .await
+        .expect("the check should run");
+    assert_eq!(check.errors.len(), 1);
+
+    let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let summary = connection.import_table(import, None, sender).await;
+    std::fs::remove_file(&path).ok();
+    let summary = summary.expect("the import should run");
+    assert_eq!(summary.rows_written, 2);
+    assert_eq!(summary.errors.len(), 1);
+    assert_eq!(summary.errors[0].line, 3);
+
+    let rows = connection
+        .run_query(
+            "SELECT code, active::text, amount::text, (seen IS NULL)::text, note \
+             FROM zippa_csv_import ORDER BY id",
+        )
+        .await
+        .expect("the read failed");
+    let text = |row: &Vec<Cell>| {
+        row.iter()
+            .map(|cell| cell.clone().unwrap_or("NULL".into()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        text(&rows.rows[0]),
+        ["abc", "true", "1.50", "false", "none"]
+    );
+    assert_eq!(text(&rows.rows[1]), ["def", "NULL", "3.00", "true", "none"]);
+
+    connection
+        .execute("DROP TABLE zippa_csv_import", vec![])
+        .await
+        .ok();
+    connection.close().await;
+}
+
+/// A CSV import into MySQL: a `tinyint(1)` takes `yes`/`no`, the
+/// auto-increment key is left to the server, and a duplicate of a unique
+/// column is skipped without `INSERT IGNORE` (which would also have turned
+/// the bad number into a zero, and the duplicate's existing row is left as
+/// it was). Against `compose.yaml`'s `mysql` service.
+#[tokio::test]
+#[ignore = "needs a live MySQL server; see the doc comment"]
+async fn live_mysql_a_csv_import_skips_duplicates_and_refuses_bad_values() {
+    use crate::db::OnError;
+    use crate::db::import::delimited::CsvOptions;
+    use crate::db::import::mapping::{
+        OnConflict, TableImport, TargetTable, ValueOptions, auto_map,
+    };
+
+    let (connection, pool) = live_mysql().await;
+    pool.execute("DROP TABLE IF EXISTS zippa_csv_import")
+        .await
+        .expect("could not clear the fixture");
+    pool.execute(
+        "CREATE TABLE zippa_csv_import (id int AUTO_INCREMENT PRIMARY KEY, \
+         code varchar(8) NOT NULL UNIQUE, active tinyint(1), amount int) ENGINE=InnoDB",
+    )
+    .await
+    .expect("could not create the fixture");
+    pool.execute("INSERT INTO zippa_csv_import (code, active, amount) VALUES ('abc', 0, 1)")
+        .await
+        .expect("could not seed the fixture");
+
+    let columns = connection
+        .import_columns(&table("zippa_csv_import"))
+        .await
+        .expect("could not read the columns");
+    assert!(columns[0].has_default, "auto-increment fills itself in");
+
+    let path = env::temp_dir().join(format!("zippa-csv-{}.csv", Uuid::new_v4()));
+    std::fs::write(
+        &path,
+        "code,active,amount\nabc,yes,5\ndef,yes,7\nghi,no,lots\n",
+    )
+    .expect("could not write the file");
+    let headers = ["code", "active", "amount"].map(str::to_string);
+    let sources = auto_map(&columns, &headers, true);
+    let import = TableImport {
+        path: path.clone(),
+        csv: CsvOptions::default(),
+        values: ValueOptions::default(),
+        table: TargetTable {
+            schema: None,
+            name: "zippa_csv_import".into(),
+            create: false,
+        },
+        columns: columns.into_iter().zip(sources).collect(),
+        on_error: OnError::Continue,
+        on_conflict: OnConflict::Skip,
+        empty_first: false,
+    };
+
+    let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let summary = connection.import_table(import, None, sender).await;
+    std::fs::remove_file(&path).ok();
+    let summary = summary.expect("the import should run");
+    // sqlx's `CLIENT_FOUND_ROWS` hides which row was the duplicate, so
+    // both count as written and the summary says why.
+    assert_eq!(summary.rows_written, 2, "{summary:?}");
+    assert_eq!(summary.notes.len(), 1);
+    assert_eq!(summary.errors.len(), 1);
+    assert_eq!(summary.errors[0].line, 4);
+
+    let rows = connection
+        .run_query("SELECT code, active, amount FROM zippa_csv_import ORDER BY id")
+        .await
+        .expect("the read failed");
+    assert_eq!(
+        rows.rows,
+        [
+            [
+                Some("abc".to_string()),
+                Some("0".to_string()),
+                Some("1".to_string())
+            ],
+            [
+                Some("def".to_string()),
+                Some("1".to_string()),
+                Some("7".to_string())
+            ],
+        ]
+    );
+
+    pool.execute("DROP TABLE zippa_csv_import").await.ok();
+    connection.close().await;
+}
+
+/// A new MySQL table: `CREATE TABLE` commits on its own, so a check makes a
+/// temporary one that goes with it, and a rolled-back run drops the table
+/// it made. Against `compose.yaml`'s `mysql` service.
+#[tokio::test]
+#[ignore = "needs a live MySQL server; see the doc comment"]
+async fn live_mysql_a_csv_import_into_a_new_table_leaves_nothing_on_rollback() {
+    use crate::db::OnError;
+    use crate::db::import::delimited::CsvOptions;
+    use crate::db::import::mapping::{
+        OnConflict, Source, TableImport, TargetColumn, TargetTable, ValueOptions,
+    };
+
+    let (connection, pool) = live_mysql().await;
+    pool.execute("DROP TABLE IF EXISTS zippa_csv_new")
+        .await
+        .expect("could not clear the fixture");
+
+    let path = env::temp_dir().join(format!("zippa-csv-{}.csv", Uuid::new_v4()));
+    std::fs::write(&path, "n\n1\n2\nthree\n").expect("could not write the file");
+    let mut import = TableImport {
+        path: path.clone(),
+        csv: CsvOptions::default(),
+        values: ValueOptions::default(),
+        table: TargetTable {
+            schema: None,
+            name: "zippa_csv_new".into(),
+            create: true,
+        },
+        columns: vec![(
+            TargetColumn::new_column("n", "INT", false),
+            Source::Field(0),
+        )],
+        on_error: OnError::Rollback,
+        on_conflict: OnConflict::Fail,
+        empty_first: false,
+    };
+    let exists = async |connection: &Connection| {
+        connection
+            .run_query("SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'zippa_csv_new'")
+            .await
+            .expect("the read failed")
+            .rows[0][0]
+            .clone()
+    };
+
+    let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let check = connection
+        .import_table(import.clone(), Some(10), sender)
+        .await
+        .expect("the check should run");
+    assert_eq!(check.errors.len(), 1);
+    assert_eq!(exists(&connection).await.as_deref(), Some("0"));
+
+    let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let summary = connection
+        .import_table(import.clone(), None, sender)
+        .await
+        .expect("the import should run");
+    assert!(summary.rolled_back);
+    assert_eq!(exists(&connection).await.as_deref(), Some("0"));
+
+    std::fs::write(&path, "n\n1\n2\n").expect("could not write the file");
+    import.on_error = OnError::Stop;
+    let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let summary = connection.import_table(import, None, sender).await;
+    std::fs::remove_file(&path).ok();
+    assert_eq!(summary.expect("the import should run").rows_written, 2);
+    assert_eq!(exists(&connection).await.as_deref(), Some("1"));
+
+    pool.execute("DROP TABLE zippa_csv_new").await.ok();
+    connection.close().await;
+}

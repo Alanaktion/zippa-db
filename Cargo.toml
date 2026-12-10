@@ -27,7 +27,12 @@ include = [
 anyhow = "1"
 # Dump imports: gzip, bzip2, and zstd, detected by the file's magic bytes.
 bzip2 = "0.6"
+# CSV import: a streaming reader that handles quoting and embedded newlines,
+# and decoding the encodings a spreadsheet tends to save in.
+csv = "1"
 dirs = "7"
+encoding_rs = "0.8"
+encoding_rs_io = "0.1"
 flate2 = "1"
 futures = "0.3.34"
 # One dependency pulls in GPUI (Zed's preview channel), gpui-base, the styled

@@ -44,6 +44,7 @@ mod completion;
 mod connection_info;
 mod console;
 mod create_database;
+mod csv_import;
 mod dashboards;
 mod editing;
 mod erd;

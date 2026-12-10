@@ -345,6 +345,7 @@ mod binary;
 mod classifier;
 mod config_store;
 mod connection;
+mod csv_import;
 mod explain;
 mod live;
 mod pinned;

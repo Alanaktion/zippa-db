@@ -70,6 +70,7 @@ const GROUPS: &[Group] = &[
             ("Open a SQL file", &["secondary-o"]),
             ("Open a SQLite file (from the launcher)", &["secondary-o"]),
             ("Import a SQL dump", &["secondary-shift-i"]),
+            ("Import a CSV file into a table", &["secondary-alt-i"]),
             ("Save the active tab", &["secondary-s"]),
             (
                 "Save the active tab under a new name",

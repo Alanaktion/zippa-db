@@ -39,9 +39,9 @@ use crate::ui::text_filter;
 
 use super::tab::ObjectViewMode;
 use super::{
-    BackupDatabase, ImportSqlDump, NewTable, OpenConnectionInfo, OpenConsole, OpenErd, OpenHistory,
-    OpenMaintenance, OpenProcessList, OpenQueryDigest, OpenServerVariables, OpenUserManagement,
-    Refresh, SearchSchema, Session, Tool,
+    BackupDatabase, ImportCsv, ImportSqlDump, NewTable, OpenConnectionInfo, OpenConsole, OpenErd,
+    OpenHistory, OpenMaintenance, OpenProcessList, OpenQueryDigest, OpenServerVariables,
+    OpenUserManagement, Refresh, SearchSchema, Session, Tool,
 };
 
 impl Session {
@@ -298,7 +298,10 @@ impl Session {
                         let copy_session = menu_session.clone();
                         let copy_object = object.clone();
                         let show_session = menu_session.clone();
-                        let show_object = object;
+                        let show_object = object.clone();
+                        let import_session = menu_session.clone();
+                        let is_table = object.kind == ObjectKind::Table;
+                        let import_object = object;
                         let new_table_session = menu_session.clone();
                         let read_only = menu_session
                             .read(cx)
@@ -337,6 +340,19 @@ impl Session {
                             }),
                         )
                         .separator()
+                        .item(
+                            PopupMenuItem::new("Import CSV…")
+                                .action(Box::new(ImportCsv))
+                                // A view cannot be imported into; a read-only
+                                // connection cannot be written to. The item
+                                // stays, dimmed, so the menu keeps its shape.
+                                .disabled(read_only || !is_table)
+                                .on_click(move |_, window, cx| {
+                                    import_session.update(cx, |this, cx| {
+                                        this.import_csv(Some(import_object.clone()), window, cx);
+                                    });
+                                }),
+                        )
                         .item(
                             PopupMenuItem::new("New table…")
                                 .disabled(read_only)
@@ -479,6 +495,12 @@ impl Session {
                     Box::new(ImportSqlDump),
                     |this, _window, cx| this.import_dump(cx),
                 ))
+                .item(
+                    item("Import CSV…", Box::new(ImportCsv), |this, window, cx| {
+                        this.import_csv(None, window, cx)
+                    })
+                    .disabled(read_only),
+                )
                 .item(
                     item(
                         "Back Up Database…",

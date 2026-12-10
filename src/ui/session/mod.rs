@@ -27,12 +27,14 @@ use crate::ui::agents::{AgentEvent, AgentPanel, ToggleAgents};
 use crate::ui::backup_dialog::BackupView;
 use crate::ui::completion::SharedCatalog;
 use crate::ui::create_database_dialog::CreateDatabaseView;
+use crate::ui::csv_import::CsvImportView;
 use crate::ui::import_dialog::ImportView;
 use crate::ui::layout::{self, Split};
 use crate::ui::variables_dialog::VariablesView;
 use crate::workspace_state::SessionState;
 
 pub(crate) mod chart;
+mod csv_import;
 pub(crate) mod dashboard;
 mod files;
 mod limit;
@@ -77,6 +79,7 @@ actions!(
         Reconnect,
         BackupDatabase,
         ImportSqlDump,
+        ImportCsv,
         SearchSchema,
         OpenConsole,
         OpenHistory,
@@ -197,6 +200,8 @@ pub struct Session {
     copy_ddl_generation: u64,
     /// The import dialog, while one is open over the window.
     import: Option<Entity<ImportView>>,
+    /// The CSV import dialog, while one is open over the window.
+    csv_import: Option<Entity<CsvImportView>>,
     /// The backup dialog, while one is open over the window.
     backup: Option<Entity<BackupView>>,
     /// The create-database dialog, while one is open over the window.
@@ -283,6 +288,7 @@ impl Session {
             next_key: 0,
             copy_ddl_generation: 0,
             import: None,
+            csv_import: None,
             backup: None,
             create_database: None,
             variables_dialog: None,
@@ -787,6 +793,7 @@ impl Render for Session {
             .on_action(cx.listener(Self::on_refresh))
             .on_action(cx.listener(Self::cancel_query))
             .on_action(cx.listener(Self::on_import_dump))
+            .on_action(cx.listener(Self::on_import_csv))
             .on_action(cx.listener(Self::on_backup_database))
             .on_action(cx.listener(Self::on_quick_switcher))
             .on_action(cx.listener(Self::on_search_schema))
