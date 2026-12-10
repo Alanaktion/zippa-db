@@ -1425,6 +1425,20 @@ impl Connection {
         }
     }
 
+    /// Ping one idle pooled connection, to notice a server that dropped it
+    /// before the next query does; see [`super::keepalive`]. With `probe`,
+    /// a fresh connection is opened to ping when none is idle: the
+    /// connection is already known to be lost, and the question is whether
+    /// the server is back.
+    pub async fn keepalive(&self, probe: bool) -> super::Keepalive {
+        match &self.pool {
+            Pool::Postgres(pool) => super::keepalive::pool(pool, probe).await,
+            Pool::MySql(pool) => super::keepalive::pool(pool, probe).await,
+            // A file has no server to lose.
+            Pool::Sqlite(_) => super::Keepalive::Skipped,
+        }
+    }
+
     pub async fn close(&self) {
         match &self.pool {
             Pool::Postgres(pool) => pool.close().await,

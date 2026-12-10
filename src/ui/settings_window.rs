@@ -327,9 +327,35 @@ fn editor_page() -> SettingPage {
                     .default_value(false),
                 )
                 .description("Only one query runs at a time."),
+            )
+            .item(
+                SettingItem::new(
+                    "Keepalive ping (seconds)",
+                    SettingField::number_input(
+                        NumberFieldOptions {
+                            min: 0.,
+                            max: MAX_KEEPALIVE_SECS as f64,
+                            step: 15.,
+                        },
+                        |cx| Settings::global(cx).keepalive_seconds as f64,
+                        |value, cx| {
+                            settings::update(cx, |settings| {
+                                settings.keepalive_seconds =
+                                    (value as u32).min(MAX_KEEPALIVE_SECS)
+                            })
+                        },
+                    )
+                    .default_value(crate::db::keepalive::DEFAULT_INTERVAL_SECS as f64),
+                )
+                .description(
+                    "Checks open, idle connections so a dropped one is noticed before the next query. 0 turns it off.",
+                ),
             ),
         )
 }
+
+/// The longest keepalive interval offered: an hour.
+const MAX_KEEPALIVE_SECS: u32 = 3600;
 
 /// What the key box shows in place of a stored key. The key itself is never
 /// read back into the window.

@@ -334,6 +334,8 @@ impl Session {
         // The shared pin belonged to the connection being left; the next run
         // checks a fresh one out of the new pool.
         self.shared_pin = None;
+        // Whatever the keepalive found was about the connection being left.
+        self.link_lost = None;
 
         // The console's history belongs to the tab, not the pool about to
         // close: an internal read that failed right before the switch (or

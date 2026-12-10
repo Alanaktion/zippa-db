@@ -35,6 +35,7 @@ use crate::workspace_state::SessionState;
 pub(crate) mod chart;
 pub(crate) mod dashboard;
 mod files;
+mod keepalive;
 mod limit;
 mod metadata;
 mod panel;
@@ -50,6 +51,8 @@ mod test_support;
 mod tool;
 mod variables;
 
+#[cfg(test)]
+pub(crate) use keepalive::KeepaliveRound;
 pub(crate) use panel::CloseScope;
 use panel::{SessionPanel, SessionPanelEvent};
 use sidebar::SidebarTab;
@@ -189,6 +192,14 @@ pub struct Session {
     /// Whether that reopen is a [`Reconnect`] to the same database rather
     /// than a switch, so the picker can say which.
     reconnecting: bool,
+    /// Why the connection is lost, when a keepalive ping found the server
+    /// gone; shown beside the connection's name until a ping gets an answer
+    /// again or the connection is replaced.
+    link_lost: Option<String>,
+    /// The keepalive's interval loop; dropped with the session.
+    keepalive_loop: Option<gpui_kit::Task<()>>,
+    /// Whether a round of keepalive pings is still out.
+    keepalive_in_flight: bool,
     /// The next panel's stable key. See `SessionPanel`'s `key` field.
     next_key: usize,
     /// Counts "Copy DDL" reads: a read captures the count it started under
@@ -280,6 +291,9 @@ impl Session {
             uploading: false,
             restoring: None,
             reconnecting: false,
+            link_lost: None,
+            keepalive_loop: None,
+            keepalive_in_flight: false,
             next_key: 0,
             copy_ddl_generation: 0,
             import: None,
@@ -292,6 +306,7 @@ impl Session {
             .set_source(session.connection.clone(), Vec::new());
         session.open_tab(None, String::new(), false, window, cx);
         session.reload_metadata(cx);
+        session.start_keepalive(cx);
         session
     }
 

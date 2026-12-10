@@ -314,3 +314,19 @@ async fn pinned_connections_are_capped_per_connection() {
     drop((pins, one_more));
     connection.close().await;
 }
+
+/// SQLite has no server to lose, so neither the pool nor a tab's connection
+/// is pinged.
+#[tokio::test]
+async fn a_sqlite_connection_has_nothing_to_ping() {
+    let database = TempDatabase::new().await;
+    let connection = shared(&database).await;
+    assert_eq!(connection.keepalive(true).await, Keepalive::Skipped);
+
+    let pinned = PinnedConnection::new(connection.clone());
+    pinned
+        .run_query_with("SELECT 1", &[])
+        .await
+        .expect("select");
+    assert_eq!(pinned.keepalive().await, PinnedKeepalive::Skipped);
+}

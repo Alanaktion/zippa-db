@@ -54,6 +54,15 @@ impl Dedicated {
         }
     }
 
+    /// Ping the server on this connection; see [`super::keepalive`].
+    pub(crate) async fn ping(&mut self) -> Result<()> {
+        match self {
+            Dedicated::Postgres(connection, _) => super::keepalive::ping(&mut **connection).await,
+            Dedicated::MySql(connection) => super::keepalive::ping(&mut **connection).await,
+            Dedicated::Sqlite(connection) => super::keepalive::ping(&mut **connection).await,
+        }
+    }
+
     /// Run one statement, discarding whatever it returns.
     ///
     /// MySQL gets the text protocol rather than a prepared statement: the

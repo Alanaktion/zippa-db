@@ -204,6 +204,10 @@ pub struct Settings {
     pub query_history_limit: usize,
     /// Days a history entry is kept; `0` keeps it however old it is.
     pub query_history_days: u32,
+    /// Seconds between keepalive pings on an open connection's idle
+    /// sessions, so a dropped connection is noticed before the next query;
+    /// `0` turns them off.
+    pub keepalive_seconds: u32,
 }
 
 impl Default for Settings {
@@ -234,6 +238,7 @@ impl Default for Settings {
             query_history: history::Keep::default(),
             query_history_limit: history::DEFAULT_MAX_ENTRIES,
             query_history_days: 0,
+            keepalive_seconds: crate::db::keepalive::DEFAULT_INTERVAL_SECS,
         }
     }
 }

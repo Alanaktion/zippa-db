@@ -1245,3 +1245,78 @@ fn a_run_agent_tab_is_not_overwritten_by_the_next_proposal(cx: &mut TestAppConte
         "a tab that ran keeps its proposal"
     );
 }
+
+/// What a keepalive round found shows up without a query: a lost server in
+/// the title bar until a ping gets an answer again, and a tab whose own
+/// connection was dropped in that tab's status.
+#[gpui_kit::test]
+fn a_keepalive_that_finds_the_server_gone_says_so(cx: &mut TestAppContext) {
+    use crate::ui::session::KeepaliveRound;
+
+    let (_database, handle, session) = workspace_session(cx);
+    run_in_tab(cx, &handle, &session, "SELECT 1");
+    let pin = session
+        .read_with(cx, |session, cx| session.active_pin_for_test(cx))
+        .expect("the tab should hold a connection once it has run");
+
+    session.update(cx, |session, cx| {
+        session.note_keepalive(
+            KeepaliveRound {
+                pool: crate::db::Keepalive::Lost("The server went away.".into()),
+                dropped_pins: vec![(pin, TxnState::Open)],
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        session.read_with(cx, |session, _| session.link_lost().map(str::to_string)),
+        Some("The server went away.".to_string())
+    );
+    let status = session.read_with(cx, |session, cx| session.active_status_for_test(cx));
+    assert!(
+        status.starts_with("Error: ") && status.contains("rolled back"),
+        "the tab should say its transaction went with the connection: {status}"
+    );
+    cx.update_window(handle.window.into(), |_, window, cx| {
+        window.draw(cx).clear(cx);
+        assert!(window.find("connection-lost").visible());
+    })
+    .unwrap();
+
+    // Nothing asked: nothing learned, so the badge stays.
+    session.update(cx, |session, cx| {
+        session.note_keepalive(
+            KeepaliveRound {
+                pool: crate::db::Keepalive::Skipped,
+                dropped_pins: Vec::new(),
+            },
+            cx,
+        )
+    });
+    assert!(session.read_with(cx, |session, _| session.link_lost().is_some()));
+
+    // The server answers again.
+    session.update(cx, |session, cx| {
+        session.note_keepalive(
+            KeepaliveRound {
+                pool: crate::db::Keepalive::Alive,
+                dropped_pins: Vec::new(),
+            },
+            cx,
+        )
+    });
+    assert!(session.read_with(cx, |session, _| session.link_lost().is_none()));
+}
+
+/// On SQLite a round sends nothing and changes nothing.
+#[gpui_kit::test]
+fn a_keepalive_round_on_sqlite_changes_nothing(cx: &mut TestAppContext) {
+    let (_database, handle, session) = workspace_session(cx);
+    run_in_tab(cx, &handle, &session, "SELECT 1");
+    session.update(cx, |session, cx| session.keepalive_tick_for_test(cx));
+    cx.run_until_parked();
+    assert!(session.read_with(cx, |session, _| session.link_lost().is_none()));
+    let status = session.read_with(cx, |session, cx| session.active_status_for_test(cx));
+    assert!(!status.starts_with("Error"), "{status}");
+}
