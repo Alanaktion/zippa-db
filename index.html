@@ -29,18 +29,39 @@
         --panel-2: #f2f3f5;
         --btn-ink: #ffffff;
 
-        /* App window (the product screenshot, built in code) */
-        --win-bg: #ffffff;
-        --win-chrome: #f4f5f7;
-        --win-side: #fafbfc;
-        --win-line: #e3e5ea;
-        --win-line-soft: #edeef1;
-        --win-text: #23262d;
-        --win-muted: #6e7582;
-        --win-sel: rgba(109, 59, 209, 0.1);
-        --win-field: #ffffff;
-        --sql-kw: #6d3bd1;
-        --sql-str: #1a7f4b;
+        /* App window: Zippa Light, from assets/themes/zippa.json */
+        --z-bg: #FFFFFF;
+        --z-title: linear-gradient(180deg, #FFFFFF, #F4F5F8);
+        --z-side: #F4F5F8;
+        --z-border: #D5D8E1;
+        --z-fg: #040517;
+        --z-fg2: #1E202B;
+        --z-muted: #6C7393;
+        --z-violet: #7C4DFF;
+        --z-primary: linear-gradient(180deg, #8E6EFF, #7C4DFF);
+        --z-primary-fg: #F4F5F8;
+        --z-tabbar: #EAECEF;
+        --z-seg: #EAECEF;
+        --z-seg-on: #FFFFFF;
+        --z-hover: #EAECEF;
+        --z-head: #F4F5F8;
+        --z-even: #F4F5F8;
+        --z-sel: #DFDCF8;
+        --z-rowline: rgba(213, 216, 225, 0.7);
+        --z-curline: #F4F5F8;
+        --z-ln: #9AA1B8;
+        --z-cb: #A9AEBB;
+        --z-statusbg: #F4F5F8;
+        --z-edited: #C9EBD9;
+        --z-ok: #15803D;
+        --z-new: #E3F4FB;
+        --z-info: #1A7394;
+        --z-del: #FEE9E6;
+        --z-danger: #DC2626;
+        --z-warn: #C2410B;
+        --syn-kw: #6800F4;
+        --syn-str: #006C21;
+        --syn-type: #6447C6;
         --win-shadow: 0 1px 2px rgba(16, 18, 22, 0.05), 0 12px 32px -8px rgba(16, 18, 22, 0.14), 0 32px 80px -24px rgba(16, 18, 22, 0.18);
 
         --serif: "IBM Plex Serif", Georgia, "Times New Roman", serif;
@@ -63,17 +84,39 @@
           --panel-2: #1a1d23;
           --btn-ink: #12141a;
 
-          --win-bg: #171922;
-          --win-chrome: #12141b;
-          --win-side: #13151d;
-          --win-line: #262a36;
-          --win-line-soft: #1f222c;
-          --win-text: #d8dce6;
-          --win-muted: #7e8698;
-          --win-sel: rgba(187, 154, 247, 0.14);
-          --win-field: #1c1f29;
-          --sql-kw: #bb9af7;
-          --sql-str: #9ece6a;
+          /* App window: Zippa Dark */
+          --z-bg: #16171D;
+          --z-title: #161720;
+          --z-side: #1A1B23;
+          --z-border: #2E3244;
+          --z-fg: #C0CAF5;
+          --z-fg2: #C0CAF5;
+          --z-muted: #6A73A0;
+          --z-violet: #BB9AF7;
+          --z-primary: #BB9AF7;
+          --z-primary-fg: #16171D;
+          --z-tabbar: #16171D;
+          --z-seg: #242734;
+          --z-seg-on: #16171D;
+          --z-hover: #242734;
+          --z-head: #16171D;
+          --z-even: #1D1E23;
+          --z-sel: #453D58;
+          --z-rowline: #2E3244;
+          --z-curline: #242734;
+          --z-ln: #565F89;
+          --z-cb: #414868;
+          --z-statusbg: #161720;
+          --z-edited: rgba(158, 206, 106, 0.22);
+          --z-ok: #9ECE6A;
+          --z-new: rgba(43, 179, 230, 0.16);
+          --z-info: #2BB3E6;
+          --z-del: rgba(247, 118, 142, 0.16);
+          --z-danger: #F7768E;
+          --z-warn: #FF9E64;
+          --syn-kw: #A193FF;
+          --syn-str: #9ECE6A;
+          --syn-type: #C1B9FF;
           --win-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px -8px rgba(0, 0, 0, 0.5), 0 32px 80px -24px rgba(0, 0, 0, 0.6);
         }
       }
@@ -186,188 +229,141 @@
       .hero-note { margin-top: 1rem; font-size: 0.82rem; color: var(--faint); }
       .hero-note a { color: var(--muted); }
 
-      /* ---------- App window ---------- */
-      .shot { margin: 2.75rem auto 0; max-width: 88rem; padding: 0 0.75rem 2.75rem; }
+      /* ---------- App window ----------
+         Drawn after the app's own Zippa Light / Zippa Dark themes
+         (assets/themes/zippa.json) and checked against screenshots of the
+         real window. macOS layout: the menus live in the system menu bar,
+         so the window's own bar carries the breadcrumbs and the search. */
+      .shot { margin: 2.75rem auto 0; max-width: 84rem; padding: 0 0.75rem 2.75rem; }
       @media (min-width: 640px) { .shot { padding: 0 1.5rem 3rem; } }
       .window {
-        background: var(--win-bg); color: var(--win-text);
-        border: 1px solid var(--win-line); border-radius: 0.8rem;
+        --w-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "IBM Plex Sans", sans-serif;
+        background: var(--z-bg); color: var(--z-fg);
+        border: 1px solid var(--z-border); border-radius: 0.7rem;
         box-shadow: var(--win-shadow); overflow: hidden; text-align: left;
-        font-size: 13px; line-height: 1.45;
+        font-family: var(--w-font); font-size: 13px; line-height: 1.4;
+        user-select: none;
       }
-      .win-titlebar {
-        height: 2.75rem; padding: 0 1rem; display: flex; align-items: center; gap: 0.75rem;
-        background: var(--win-chrome); border-bottom: 1px solid var(--win-line); user-select: none;
+      .window svg.i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .window .mono { font-family: var(--mono); }
+
+      /* Title bar: traffic lights, connection / database breadcrumbs, search */
+      .z-title {
+        height: 38px; padding: 0 12px; display: flex; align-items: center; gap: 10px;
+        background: var(--z-title); border-bottom: 1px solid var(--z-border);
       }
-      .traffic { display: flex; gap: 0.5rem; }
-      .traffic span { width: 0.75rem; height: 0.75rem; border-radius: 50%; display: block; }
-      .win-conn { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
-      .win-conn .cname { font-size: 0.88rem; font-weight: 600; white-space: nowrap; }
-      .win-conn .cdb { display: flex; align-items: center; gap: 0.35rem; font-family: var(--mono); font-size: 0.75rem; color: var(--win-muted); white-space: nowrap; }
-      .win-conn .cdb svg { width: 0.85rem; height: 0.85rem; }
-      .win-conn .cdot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--accent); flex: none; }
-      .win-conn .chev { width: 0.85rem; height: 0.85rem; color: var(--win-muted); flex: none; }
-      .win-conn .csep { color: var(--win-muted); font-size: 0.85rem; }
-      .win-search { flex: 1; display: flex; justify-content: center; min-width: 0; }
-      .win-search .cmdk {
-        display: flex; align-items: center; gap: 0.5rem; width: 100%; max-width: 26rem;
-        padding: 0.35rem 0.75rem; border-radius: 0.5rem; font-size: 0.78rem;
-        background: var(--win-field); border: 1px solid var(--win-line); color: var(--win-muted);
-        white-space: nowrap; overflow: hidden;
+      .traffic { display: flex; gap: 8px; margin-right: 6px; }
+      .traffic span { width: 12px; height: 12px; border-radius: 50%; display: block; }
+      .z-crumbs { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--z-muted); white-space: nowrap; }
+      .z-crumbs .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--z-violet); flex: none; }
+      .z-crumbs .conn { display: inline-flex; align-items: center; gap: 6px; color: var(--z-fg2); }
+      .z-crumbs .conn svg.i { width: 12px; height: 12px; color: var(--z-muted); }
+      .z-crumbs .db { display: inline-flex; align-items: center; gap: 4px; opacity: 0.75; }
+      .z-crumbs .db svg.i { width: 12px; height: 12px; }
+      .z-search {
+        flex: none; width: 280px; height: 22px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        border: 1px solid var(--z-border); border-radius: 6px; background: var(--z-bg);
+        font-size: 12px; color: var(--z-fg2);
       }
-      .win-search svg { width: 0.9rem; height: 0.9rem; flex: none; }
-      @media (max-width: 640px) { .win-search { display: none; } }
-      .win-body { display: flex; min-height: 27.5rem; }
+      .z-search svg.i { width: 12px; height: 12px; }
+      .z-title .fill { flex: 1; }
+      @media (max-width: 720px) { .z-search { display: none; } .z-title .fill { display: none; } }
+
+      .z-body { display: flex; height: 560px; }
 
       /* Sidebar */
-      .win-side {
-        width: 13rem; flex: none; display: none; flex-direction: column;
-        border-right: 1px solid var(--win-line); background: var(--win-side);
+      .z-side { width: 236px; flex: none; display: none; flex-direction: column; background: var(--z-side); border-right: 1px solid var(--z-border); }
+      @media (min-width: 820px) { .z-side { display: flex; } }
+      .z-field {
+        display: flex; align-items: center; height: 24px; padding: 0 8px;
+        border: 1px solid var(--z-border); border-radius: 6px; background: var(--z-bg);
+        color: var(--z-muted); font-size: 13px; white-space: nowrap; overflow: hidden;
       }
-      @media (min-width: 820px) { .win-side { display: flex; } }
-      .side-search { padding: 0.6rem; display: flex; align-items: center; gap: 0.5rem; }
-      .side-filter {
-        flex: 1; display: flex; align-items: center; gap: 0.5rem; min-width: 0;
-        padding: 0.4rem 0.6rem; border-radius: 0.5rem; font-size: 0.75rem;
-        background: var(--win-field); border: 1px solid var(--win-line); color: var(--win-muted);
+      .z-side .z-field { margin: 4px 5px 0; }
+      .z-side-label {
+        display: flex; justify-content: space-between; align-items: center;
+        padding: 12px 8px 4px 9px; font-size: 11.5px; letter-spacing: 0.02em; color: var(--z-muted);
       }
-      .side-filter svg { width: 0.85rem; height: 0.85rem; flex: none; }
-      .side-search > svg { width: 1rem; height: 1rem; color: var(--win-muted); flex: none; }
-      .side-label {
-        padding: 0.25rem 0.75rem 0.4rem; font-size: 0.62rem; font-weight: 600;
-        letter-spacing: 0.08em; text-transform: uppercase; color: var(--win-muted);
-        display: flex; align-items: center; justify-content: space-between;
-      }
-      .side-label svg { width: 0.85rem; height: 0.85rem; }
-      .side-tables { flex: 1; padding: 0 0.35rem; }
-      .side-tables li { padding: 0.28rem 0.5rem; border-radius: 0.4rem; font-size: 0.82rem; }
-      .side-tables li.sel { background: var(--win-sel); font-weight: 500; }
-      .side-dock { display: flex; gap: 0.25rem; padding: 0.5rem; border-top: 1px solid var(--win-line); }
-      .side-dock span { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0.45rem 0; border-radius: 0.5rem; color: var(--win-muted); }
-      .side-dock span svg { width: 1rem; height: 1rem; }
-      .side-dock span.on { background: var(--win-field); color: var(--win-text); box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
+      .z-side-label svg.i { width: 14px; height: 14px; }
+      .z-objects { flex: 1; padding: 0 4px; }
+      .z-objects li { display: flex; justify-content: space-between; padding: 2px 9px; border-radius: 5px; font-size: 13.5px; color: var(--z-fg2); }
+      .z-objects li small { font-size: 11.5px; color: var(--z-muted); }
+      .z-objects li.sel { background: var(--z-hover); }
+      .z-seg { display: flex; margin: 6px; padding: 2px; border-radius: 6px; background: var(--z-seg); font-size: 13px; }
+      .z-seg span { flex: 1; text-align: center; padding: 1px 0; border-radius: 4px; color: var(--z-fg2); }
+      .z-seg span.on { background: var(--z-seg-on); color: var(--z-fg); box-shadow: 0 1px 1px rgba(0,0,0,0.08); }
 
-      /* Main pane */
-      .win-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-      .win-tabs {
-        display: flex; align-items: stretch; border-bottom: 1px solid var(--win-line);
-        font-size: 0.82rem; user-select: none; overflow: hidden;
-      }
-      .win-tab {
-        display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.9rem;
-        border-right: 1px solid var(--win-line); color: var(--win-muted); white-space: nowrap;
-      }
-      .win-tab svg { width: 0.85rem; height: 0.85rem; }
-      .win-tab.active { background: var(--win-side); color: var(--win-text); font-weight: 500; }
-      .win-tab .unsaved { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--win-text); flex: none; }
-      .win-tabs .spacer { margin-left: auto; display: flex; align-items: center; gap: 0.1rem; padding: 0 0.5rem; color: var(--win-muted); }
-      .win-tabs .spacer span { padding: 0.4rem; display: inline-flex; }
-      .win-tabs .spacer svg { width: 1rem; height: 1rem; }
+      /* Main column */
+      .z-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+      .z-tabs { height: 32px; flex: none; display: flex; align-items: stretch; background: var(--z-tabbar); border-bottom: 1px solid var(--z-border); font-size: 13.5px; }
+      .z-tab { display: flex; align-items: center; gap: 6px; padding: 0 12px; color: var(--z-fg2); border-right: 1px solid var(--z-border); white-space: nowrap; }
+      .z-tab svg.i { width: 12px; height: 12px; }
+      .z-tab .x { width: 11px; height: 11px; margin-left: 6px; }
+      .z-tab.on { background: var(--z-bg); color: var(--z-fg); margin-bottom: -1px; }
+      .z-tab .dirty { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+      .z-tabs .acts { margin-left: auto; display: flex; align-items: center; gap: 12px; padding: 0 10px; border-left: 1px solid var(--z-border); color: var(--z-fg2); }
+      .z-tabs .acts svg.i { width: 12px; height: 12px; }
 
-      /* Query editor pane */
-      .win-query {
-        position: relative; border-bottom: 1px solid var(--win-line);
-        background: var(--win-bg); padding: 0.7rem 0.9rem 0.8rem 0;
-        font-family: var(--mono); font-size: 0.8rem; line-height: 1.65;
-        overflow: hidden;
+      .z-toolbar { height: 33px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 8px; border-bottom: 1px solid var(--z-border); font-size: 14px; }
+      .z-run {
+        display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 5px;
+        background: var(--z-primary); color: var(--z-primary-fg); font-size: 14px;
       }
-      .sql-line { display: flex; gap: 0.9rem; white-space: nowrap; }
-      .sql-line .ln {
-        width: 1.9rem; flex: none; text-align: right; user-select: none;
-        color: var(--win-muted); opacity: 0.55; font-size: 0.72rem; line-height: 1.85;
-      }
-      .sql-line code { font: inherit; color: var(--win-text); }
-      .sql-line .kw { color: var(--sql-kw); }
-      .sql-line .str { color: var(--sql-str); }
-      .sql-caret { display: inline-block; width: 0.5rem; height: 0.95rem; background: var(--win-muted); opacity: 0.5; vertical-align: -0.15rem; margin-left: 0.15rem; }
-      .win-qtoolbar {
-        display: flex; align-items: center; gap: 1rem;
-        padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--win-line); user-select: none;
-      }
-      .win-qtoolbar .run-btn {
-        display: inline-flex; align-items: center; gap: 0.4rem;
-        padding: 0.32rem 0.7rem; border-radius: 0.45rem;
-        background: var(--accent); color: var(--btn-ink);
-        font-size: 0.78rem; font-weight: 600;
-      }
-      .win-qtoolbar .run-btn svg { width: 0.8rem; height: 0.8rem; }
-      .win-qtoolbar .qtool-btn { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.82rem; white-space: nowrap; }
-      .win-qtoolbar .qtool-btn svg { width: 0.85rem; height: 0.85rem; }
-      .win-qtoolbar .qtool-more { margin-left: auto; color: var(--win-muted); display: inline-flex; padding: 0.35rem; }
-      .win-qtoolbar .qtool-more svg { width: 1rem; height: 1rem; }
+      .z-run svg.i { width: 12px; height: 12px; }
+      .z-toolbar .split { display: inline-flex; align-items: center; gap: 12px; }
+      .z-toolbar .split svg.i { width: 12px; height: 12px; color: var(--z-fg2); }
+      .z-toolbar .more { margin-left: auto; color: var(--z-fg2); }
 
-      /* Results header between editor and grid */
-      .win-reshead {
-        display: flex; align-items: center; justify-content: flex-end;
-        padding: 0.35rem 0.75rem; border-bottom: 1px solid var(--win-line);
-        background: var(--win-side); user-select: none;
-      }
-      .res-toggle { display: flex; border-radius: 0.5rem; background: var(--panel-2); padding: 0.15rem; font-size: 0.75rem; font-weight: 500; }
-      .res-toggle span { padding: 0.25rem 0.7rem; border-radius: 0.35rem; color: var(--win-muted); }
-      .res-toggle span.on { background: var(--win-field); color: var(--win-text); box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
-      .win-grid { flex: 1; overflow: hidden; }
-      .win-grid table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-      .win-grid th {
-        text-align: left; font-weight: 500; color: var(--win-muted);
-        padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--win-line); white-space: nowrap;
-      }
-      .win-grid th svg { width: 0.75rem; height: 0.75rem; vertical-align: -0.1rem; }
-      .win-grid td {
-        padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--win-line-soft);
-        font-family: var(--mono); font-size: 0.75rem; white-space: nowrap;
-      }
-      .win-grid tr:last-child td { border-bottom: 0; }
-      .win-grid tr.sel td { background: var(--win-sel); }
-      .cb.on { background: var(--accent); border-color: var(--accent); color: var(--btn-ink); display: flex; align-items: center; justify-content: center; }
-      .cb.on svg { width: 0.7rem; height: 0.7rem; }
-      .cb { width: 0.85rem; height: 0.85rem; border: 1px solid var(--win-line); border-radius: 0.25rem; }
-      th .cb, td .cb { display: block; }
-      @media (max-width: 560px) { .col-created { display: none; } }
-      .win-status {
-        display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-        padding: 0.4rem 0.75rem; border-top: 1px solid var(--win-line);
-        font-size: 0.75rem; color: var(--win-muted); user-select: none;
-      }
-      .win-status .left, .win-status .right { display: flex; align-items: center; gap: 0.9rem; }
-      .win-status svg { width: 0.85rem; height: 0.85rem; }
-      .win-status .right { color: var(--win-text); }
-      .win-status .right svg { color: var(--win-muted); }
-      @media (max-width: 640px) { .win-status .right { display: none; } }
-      .limit-check { width: 0.95rem; height: 0.95rem; border-radius: 0.25rem; border: 1px solid var(--win-line); display: inline-flex; align-items: center; justify-content: center; flex: none; }
-      .limit-check.on { background: var(--accent); border-color: var(--accent); color: var(--btn-ink); }
-      .limit-check svg { width: 0.7rem; height: 0.7rem; }
-      .limit-chip {
-        display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.15rem 0.45rem;
-        border: 1px solid var(--win-line); border-radius: 0.4rem; color: var(--win-text);
-        font-family: var(--mono); font-size: 0.72rem;
-      }
-      .limit-chip svg { width: 0.75rem; height: 0.75rem; }
+      /* Editor */
+      .z-editor { flex: none; height: 200px; padding-top: 8px; font-family: var(--mono); font-size: 13px; line-height: 20px; overflow: hidden; border-bottom: 1px solid var(--z-border); }
+      .z-line { display: flex; white-space: pre; }
+      .z-line .ln { width: 36px; flex: none; text-align: right; padding-right: 16px; color: var(--z-ln); box-sizing: content-box; }
+      .z-line.cur { background: var(--z-curline); }
+      .z-line.cur .ln { color: var(--z-fg); }
+      .z-line .guide { border-left: 1px solid var(--z-border); }
+      .k { color: var(--syn-kw); }
+      .s { color: var(--syn-str); }
+      .t { color: var(--syn-type); }
+      .z-caret { display: inline-block; width: 1.5px; height: 16px; background: var(--z-fg); vertical-align: -3px; }
 
-      /* Row editor */
-      .win-editor {
-        width: 18rem; flex: none; display: none; flex-direction: column;
-        border-left: 1px solid var(--win-line); background: var(--win-side);
+      /* Results */
+      .z-reshead { height: 28px; flex: none; display: flex; align-items: center; justify-content: flex-end; padding: 0 6px; background: var(--z-side); border-bottom: 1px solid var(--z-border); }
+      .z-pills { display: flex; padding: 2px; border-radius: 6px; background: var(--z-seg); font-size: 13px; }
+      .z-pills span { padding: 0 8px; border-radius: 4px; color: var(--z-fg2); }
+      .z-pills span.on { background: var(--z-seg-on); color: var(--z-fg); box-shadow: 0 1px 1px rgba(0,0,0,0.08); }
+      .z-grid { flex: 1; overflow: hidden; }
+      .z-grid table { border-collapse: collapse; font-size: 13px; width: 100%; }
+      .z-grid th {
+        height: 26px; padding: 0 5px; text-align: left; font-weight: 400; color: var(--z-muted);
+        background: var(--z-head); border-bottom: 1px solid var(--z-border); border-right: 1px solid var(--z-border); white-space: nowrap;
       }
-      @media (min-width: 1080px) { .win-editor { display: flex; } }
-      .ed-search { padding: 0.6rem; display: flex; align-items: center; gap: 0.5rem; }
-      .ed-filter {
-        flex: 1; padding: 0.4rem 0.6rem; border-radius: 0.5rem; font-size: 0.75rem;
-        background: var(--win-field); border: 1px solid var(--win-line); color: var(--win-muted);
-      }
-      .ed-search > svg { width: 1rem; height: 1rem; color: var(--win-muted); flex: none; }
-      .ed-fields { flex: 1; overflow: hidden; padding: 0 0.6rem 0.75rem; display: flex; flex-direction: column; gap: 0.65rem; }
-      .ed-field .flabel {
-        display: flex; align-items: center; justify-content: space-between;
-        padding: 0 0.1rem; margin-bottom: 0.25rem;
-        font-family: var(--mono); font-size: 0.68rem; color: var(--win-muted);
-      }
-      .ed-field .flabel svg { width: 0.85rem; height: 0.85rem; }
-      .ed-field .flabel span { display: inline-flex; align-items: center; gap: 0.3rem; }
-      .ed-field .fvalue {
-        padding: 0.4rem 0.6rem; border-radius: 0.5rem; font-family: var(--mono); font-size: 0.8rem;
-        background: var(--win-field); border: 1px solid var(--win-line); min-height: 2rem;
-      }
-      .ed-field.dim { opacity: 0.6; }
+      .z-grid th:last-child { border-right: 0; }
+      .z-grid th > span { display: flex; align-items: center; gap: 4px; justify-content: space-between; }
+      .z-grid th svg.i { width: 11px; height: 11px; }
+      .z-grid td { height: 26px; padding: 0 5px; font-family: var(--mono); white-space: nowrap; border-bottom: 1px solid var(--z-rowline); }
+      .z-grid td.n { text-align: right; }
+      .z-grid tbody tr:nth-child(even) td { background: var(--z-even); }
+      .z-grid tbody tr.sel td { background: var(--z-sel); }
+      .z-grid td.pick, .z-grid th.pick { width: 32px; padding: 0 0 0 8px; }
+      .z-grid th.pad, .z-grid td.pad { width: auto; border-right: 0; }
+      .z-cb { display: block; width: 14px; height: 14px; border: 1px solid var(--z-cb); border-radius: 3px; background: var(--z-bg); }
+      .z-cb.on, .z-cb.part { background: var(--z-violet); border-color: var(--z-violet); color: var(--z-primary-fg); position: relative; }
+      .z-cb.on svg.i { width: 12px; height: 12px; stroke-width: 3; margin: 0; display: block; }
+      .z-cb.part::after { content: ""; position: absolute; left: 3px; right: 3px; top: 5.5px; height: 1.5px; background: currentColor; }
+      .z-grid td.focus { outline: 1px solid var(--z-violet); outline-offset: -1px; }
+      .z-grid td.edited span { background: var(--z-edited); text-decoration: underline; text-underline-offset: 2px; padding: 1px 0; }
+      @media (max-width: 560px) { .z-grid .c-date { display: none; } }
+
+      .z-editbar, .z-status { height: 28px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-top: 1px solid var(--z-border); background: var(--z-statusbg); font-size: 13px; color: var(--z-muted); white-space: nowrap; }
+      .z-editbar svg.i { width: 12px; height: 12px; }
+      .z-editbar .warn { color: var(--z-warn); }
+      .z-editbar .right, .z-status .right { margin-left: auto; display: flex; align-items: center; gap: 12px; color: var(--z-fg2); }
+      .z-apply { height: 20px; padding: 0 6px; border-radius: 5px; background: var(--z-primary); color: var(--z-primary-fg); display: inline-flex; align-items: center; }
+      .z-status .lim { color: var(--z-fg); display: inline-flex; align-items: center; gap: 6px; }
+      .z-step { display: inline-flex; align-items: center; gap: 14px; height: 22px; padding: 0 6px; border: 1px solid var(--z-border); border-radius: 6px; background: var(--z-bg); color: var(--z-fg); font-size: 12.5px; }
+      .z-step svg.i { width: 11px; height: 11px; }
+      .z-status .right svg.i { width: 11px; height: 11px; }
+      @media (max-width: 640px) { .z-editbar .right, .z-status .right { display: none; } }
 
       /* ---------- Sections ---------- */
       section.block { padding: 4.5rem 0; }
@@ -406,14 +402,51 @@
       .engine ul li { display: flex; gap: 0.55rem; align-items: baseline; }
       .engine ul svg { width: 0.9rem; height: 0.9rem; color: var(--accent); flex: none; transform: translateY(0.15rem); }
 
-      /* Features */
+      /* Features: a card per feature, each with a simplified drawing of
+         the part of the app it is about. The drawings use the window's
+         theme colours, so they follow light and dark mode. */
       .feat-wrap { background: var(--panel); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-      .feat-grid { display: grid; gap: 0; margin-top: 3rem; }
-      @media (min-width: 820px) { .feat-grid { grid-template-columns: 1fr 1fr; column-gap: 3.5rem; } }
-      .feat { display: flex; gap: 1.1rem; padding: 1.4rem 0; border-top: 1px solid var(--line); }
+      .feat-grid { display: grid; gap: 1.25rem; margin-top: 3rem; }
+      @media (min-width: 680px) { .feat-grid { grid-template-columns: 1fr 1fr; } }
+      @media (min-width: 1040px) { .feat-grid { grid-template-columns: repeat(3, 1fr); } }
+      .feat { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 0.8rem; background: var(--paper); overflow: hidden; }
+      .feat .pv { display: block; background: var(--panel-2); border-bottom: 1px solid var(--line); }
+      .feat .pv svg { display: block; width: 100%; height: auto; }
+      .feat .txt { display: flex; gap: 0.9rem; padding: 1.1rem 1.25rem 1.35rem; }
       .feat .idx { font-family: var(--mono); font-size: 0.8rem; color: var(--accent); padding-top: 0.2rem; }
       .feat h3 { font-size: 1.02rem; font-weight: 600; letter-spacing: -0.005em; }
-      .feat p { margin-top: 0.3rem; color: var(--muted); font-size: 0.93rem; max-width: 46ch; text-wrap: pretty; }
+      .feat p { margin-top: 0.3rem; color: var(--muted); font-size: 0.93rem; text-wrap: pretty; }
+
+      /* Preview drawing vocabulary */
+      .pv svg { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "IBM Plex Sans", sans-serif; font-size: 11px; fill: var(--z-fg); }
+      .pv .m { font-family: var(--mono); font-size: 10.5px; }
+      .pv .mu { fill: var(--z-muted); }
+      .pv .sm { font-size: 9.5px; }
+      .pv .b { font-weight: 600; }
+      .pv .win { fill: var(--z-bg); stroke: var(--z-border); }
+      .pv .side { fill: var(--z-side); }
+      .pv .bar { fill: var(--z-head); }
+      .pv .ln { stroke: var(--z-border); stroke-width: 1; fill: none; }
+      .pv .even { fill: var(--z-even); }
+      .pv .sel { fill: var(--z-sel); }
+      .pv .acc { fill: var(--z-violet); }
+      .pv .acc-s { stroke: var(--z-violet); fill: none; }
+      .pv .acc-t { fill: var(--z-violet); }
+      .pv .on-acc { fill: var(--z-primary-fg); }
+      .pv .kw { fill: var(--syn-kw); }
+      .pv .str { fill: var(--syn-str); }
+      .pv .ty { fill: var(--syn-type); }
+      .pv .ok-bg { fill: var(--z-edited); }
+      .pv .ok { fill: var(--z-ok); }
+      .pv .new-bg { fill: var(--z-new); }
+      .pv .new { fill: var(--z-info); }
+      .pv .del-bg { fill: var(--z-del); }
+      .pv .del { fill: var(--z-danger); }
+      .pv .del-s { stroke: var(--z-danger); }
+      .pv .warn { fill: var(--z-warn); }
+      .pv .u { stroke-width: 1; }
+      .pv .ico { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: var(--z-muted); }
+      .pv .shadow { filter: drop-shadow(0 6px 14px rgba(16, 18, 22, 0.16)); }
 
       /* Download */
       .dl-list { margin-top: 3rem; border: 1px solid var(--line); border-radius: 0.8rem; background: var(--panel); overflow: hidden; }
@@ -459,6 +492,24 @@
   </head>
   <body>
 
+    <!-- Icons the window drawing reuses (Lucide shapes). -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+      <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5V19A9 3 0 0 0 21 19V5" /><path d="M3 12A9 3 0 0 0 21 12" /></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></symbol>
+      <symbol id="i-query" viewBox="0 0 24 24"><path d="m7 11 2-2-2-2" /><path d="M11 13h4" /><rect width="18" height="18" x="3" y="3" rx="2" /></symbol>
+      <symbol id="i-table" viewBox="0 0 24 24"><path d="M12 3v18" /><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M3 9h18" /><path d="M3 15h18" /></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+      <symbol id="i-max" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" /></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3" /></symbol>
+      <symbol id="i-sort" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" /></symbol>
+    </svg>
+
     <div class="canvas">
       <div class="wrap">
         <header class="site">
@@ -497,166 +548,99 @@
         </div>
       </div>
 
-      <!-- The app itself: the code-based window from the current site, restyled.
-           Sidebar, query tab, results grid, row editor — as the app renders them. -->
-      <figure class="shot" aria-label="The Zippa DB application window: a table sidebar, a SQL query editor, its results in a data grid below, and a row editor panel.">
-        <div class="window">
-          <div class="win-titlebar">
-            <div class="traffic" aria-hidden="true">
-              <span style="background:#FF5F57"></span><span style="background:#FEBC2E"></span><span style="background:#28C840"></span>
+      <!-- The app itself, drawn in code after the real window (Zippa Light /
+           Zippa Dark): schema sidebar, a query tab with its editor, and the
+           result below it with one staged edit waiting to be applied. -->
+      <figure class="shot" aria-label="The Zippa DB application window: a schema sidebar, a query tab with a SQL editor, and its result grid below with one edited cell staged and one row picked.">
+        <div class="window" aria-hidden="true">
+          <div class="z-title">
+            <div class="traffic"><span style="background:#FF5F57"></span><span style="background:#FEBC2E"></span><span style="background:#28C840"></span></div>
+            <div class="z-crumbs">
+              <span class="conn"><span class="dot"></span>Local<svg class="i"><use href="#i-chev" /></svg></span>
+              <span>/</span>
+              <span class="db"><svg class="i"><use href="#i-db" /></svg>store.sqlite</span>
             </div>
-            <div class="win-conn">
-              <span class="cdot" aria-hidden="true"></span>
-              <span class="cname">Local</span>
-              <svg class="chev" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="m6 9 6 6 6-6" /></svg>
-              <span class="csep" aria-hidden="true">/</span>
-              <span class="cdb"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5V19A9 3 0 0 0 21 19V5" /><path d="M3 12A9 3 0 0 0 21 12" /></svg>store</span>
-            </div>
-            <div class="win-search" aria-hidden="true">
-              <span class="cmdk"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>Search tables, tabs, actions…</span>
-            </div>
+            <span class="z-search"><svg class="i"><use href="#i-search" /></svg>Search tables, tabs, actions…</span>
+            <span class="fill"></span>
           </div>
 
-          <div class="win-body">
-            <!-- Sidebar: tables & views -->
-            <div class="win-side">
-              <div class="side-search">
-                <span class="side-filter"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>Filter tables</span>
-              </div>
-              <div class="side-label"><span>Tables &amp; Views</span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></svg></div>
-              <ul class="side-tables">
+          <div class="z-body">
+            <div class="z-side">
+              <span class="z-field">Filter tables</span>
+              <div class="z-side-label"><span>TABLES &amp; VIEWS</span><svg class="i"><use href="#i-more" /></svg></div>
+              <ul class="z-objects">
                 <li>categories</li>
                 <li>customers</li>
                 <li>order_items</li>
+                <li>order_totals <small>view</small></li>
                 <li class="sel">orders</li>
                 <li>products</li>
               </ul>
-              <div class="side-dock">
-                <span class="on"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5V19A9 3 0 0 0 21 19V5" /><path d="M3 12A9 3 0 0 0 21 12" /></svg></span>
-                <span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" /></svg></span>
-                <span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" /></svg></span>
-              </div>
+              <div class="z-seg"><span class="on">Schema</span><span>Tools</span><span>Saved</span></div>
             </div>
 
-            <!-- Main: tabs + data grid -->
-            <div class="win-main">
-              <div class="win-tabs">
-                <div class="win-tab active"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="m7 11 2-2-2-2" /><path d="M11 13h4" /><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /></svg><span class="unsaved"></span><span>Query 1</span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></div>
-                <div class="win-tab"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M12 3v18" /><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M3 9h18" /><path d="M3 15h18" /></svg><span>orders</span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></div>
-                <div class="spacer" aria-hidden="true">
-                  <span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M5 12h14" /><path d="M12 5v14" /></svg></span>
-                  <span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" /><line x1="21" x2="14" y1="3" y2="10" /><line x1="3" x2="10" y1="21" y2="14" /></svg></span>
-                  <span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></svg></span>
-                </div>
+            <div class="z-main">
+              <div class="z-tabs">
+                <span class="z-tab on"><svg class="i"><use href="#i-query" /></svg><span class="dirty"></span>Query 1<svg class="i x"><use href="#i-x" /></svg></span>
+                <span class="z-tab"><svg class="i"><use href="#i-table" /></svg>orders<svg class="i x"><use href="#i-x" /></svg></span>
+                <span class="acts"><svg class="i"><use href="#i-plus" /></svg><svg class="i"><use href="#i-max" /></svg><svg class="i"><use href="#i-more" /></svg></span>
               </div>
 
-              <!-- Query toolbar -->
-              <div class="win-qtoolbar">
-                <span class="run-btn"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.8v14.4c0 .8.9 1.3 1.6.9l11-7.2c.6-.4.6-1.4 0-1.8l-11-7.2c-.7-.4-1.6.1-1.6.9z" /></svg>Run</span>
-                <span class="qtool-btn">Run all queries <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="m6 9 6 6 6-6" /></svg></span>
-                <span class="qtool-btn">Explain <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="m6 9 6 6 6-6" /></svg></span>
-                <span class="qtool-more"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></svg></span>
+              <div class="z-toolbar">
+                <span class="z-run"><svg class="i"><use href="#i-play" /></svg>Run</span>
+                <span class="split">Run all queries <svg class="i"><use href="#i-chev" /></svg></span>
+                <span>Explain</span>
+                <svg class="i more"><use href="#i-more" /></svg>
               </div>
 
-              <!-- Query editor -->
-              <div class="win-query" aria-hidden="true">
-                <div class="sql-line"><span class="ln">1</span><code><span class="kw">SELECT</span> id, customer_id, status,</code></div>
-                <div class="sql-line"><span class="ln">2</span><code style="padding-left:7ch">total, created_at</code></div>
-                <div class="sql-line"><span class="ln">3</span><code><span class="kw">FROM</span> orders</code></div>
-                <div class="sql-line"><span class="ln">4</span><code><span class="kw">ORDER BY</span> id</code></div>
-                <div class="sql-line"><span class="ln">5</span><code><span class="kw">LIMIT</span> <span class="str">5</span>;<span class="sql-caret"></span></code></div>
-
+              <div class="z-editor">
+                <div class="z-line"><span class="ln">1</span><span><span class="k">SELECT</span> id, customer_id, status,</span></div>
+                <div class="z-line"><span class="ln">2</span><span>       total, created_at</span></div>
+                <div class="z-line"><span class="ln">3</span><span><span class="k">FROM</span> <span class="t">orders</span></span></div>
+                <div class="z-line"><span class="ln">4</span><span><span class="k">WHERE</span> status &lt;&gt; <span class="s">'cancelled'</span></span></div>
+                <div class="z-line cur"><span class="ln">5</span><span><span class="k">ORDER BY</span> created_at <span class="t">DESC</span>;<span class="z-caret"></span></span></div>
               </div>
 
-              <div class="win-reshead"><span class="res-toggle"><span class="on">Results</span><span>Chart</span></span></div>
+              <div class="z-reshead"><span class="z-pills"><span class="on">Results</span><span>Chart</span></span></div>
 
-
-              <div class="win-grid">
+              <div class="z-grid">
                 <table>
                   <thead>
                     <tr>
-                      <th style="width:2.5rem"><span class="cb"></span></th>
-                      <th><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><circle cx="7.5" cy="15.5" r="5.5" /><path d="m21 2-9.6 9.6" /><path d="m15.5 7.5 3 3L22 7l-3-3" /></svg> id <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></svg></th>
-                      <th>customer_id <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></svg></th>
-                      <th>status <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></svg></th>
-                      <th>total <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></svg></th>
-                      <th class="col-created">created_at <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></svg></th>
+                      <th class="pick"><span class="z-cb part"></span></th>
+                      <th style="width:56px"><span><span></span>id<svg class="i"><use href="#i-sort" /></svg></span></th>
+                      <th style="width:96px"><span>customer_id<svg class="i"><use href="#i-sort" /></svg></span></th>
+                      <th style="width:84px"><span>status<svg class="i"><use href="#i-sort" /></svg></span></th>
+                      <th style="width:62px"><span>total<svg class="i"><use href="#i-sort" /></svg></span></th>
+                      <th class="c-date" style="width:150px"><span>created_at<svg class="i"><use href="#i-sort" /></svg></span></th>
+                      <th class="pad"></th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr class="sel">
-                      <td><span class="cb on"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" ><path d="M20 6 9 17l-5-5" /></svg></span></td><td>1</td><td>42</td>
-                      <td>shipped</td><td>129.99</td>
-                      <td class="col-created">2026-09-20 14:03:11</td>
-                    </tr>
-                    <tr>
-                      <td><span class="cb"></span></td><td>2</td><td>17</td>
-                      <td>pending</td><td>59.50</td>
-                      <td class="col-created">2026-09-21 09:41:02</td>
-                    </tr>
-                    <tr>
-                      <td><span class="cb"></span></td><td>3</td><td>42</td>
-                      <td>delivered</td><td>24.00</td>
-                      <td class="col-created">2026-09-22 18:15:47</td>
-                    </tr>
-                    <tr>
-                      <td><span class="cb"></span></td><td>4</td><td>8</td>
-                      <td>cancelled</td><td>199.00</td>
-                      <td class="col-created">2026-09-23 11:02:36</td>
-                    </tr>
-                    <tr>
-                      <td><span class="cb"></span></td><td>5</td><td>23</td>
-                      <td>shipped</td><td>84.75</td>
-                      <td class="col-created">2026-09-24 16:55:19</td>
-                    </tr>
+                    <tr><td class="pick"><span class="z-cb"></span></td><td class="n">249</td><td class="n">7</td><td>delivered</td><td>118.52</td><td class="c-date">2026-12-09 15:30:08</td><td class="pad"></td></tr>
+                    <tr><td class="pick"><span class="z-cb"></span></td><td class="n">247</td><td class="n">4</td><td class="edited"><span>shipped</span></td><td>124.04</td><td class="c-date">2026-12-08 12:15:42</td><td class="pad"></td></tr>
+                    <tr><td class="pick"><span class="z-cb"></span></td><td class="n">246</td><td class="n">8</td><td>delivered</td><td>148.99</td><td class="c-date">2026-12-07 16:38:29</td><td class="pad"></td></tr>
+                    <tr class="sel"><td class="pick"><span class="z-cb on"><svg class="i"><use href="#i-check" /></svg></span></td><td class="n focus">245</td><td class="n">9</td><td>delivered</td><td>220.62</td><td class="c-date">2026-12-06 21:01:16</td><td class="pad"></td></tr>
+                    <tr><td class="pick"><span class="z-cb"></span></td><td class="n">243</td><td class="n">1</td><td>pending</td><td>204.58</td><td class="c-date">2026-12-05 05:46:50</td><td class="pad"></td></tr>
+                    <tr><td class="pick"><span class="z-cb"></span></td><td class="n">242</td><td class="n">9</td><td>shipped</td><td>74.76</td><td class="c-date">2026-12-04 10:09:37</td><td class="pad"></td></tr>
+                    <tr><td class="pick"><span class="z-cb"></span></td><td class="n">241</td><td class="n">7</td><td>shipped</td><td>195.85</td><td class="c-date">2026-12-03 14:32:24</td><td class="pad"></td></tr>
+                    <tr><td class="pick"><span class="z-cb"></span></td><td class="n">240</td><td class="n">7</td><td>shipped</td><td>249.83</td><td class="c-date">2026-12-02 18:55:11</td><td class="pad"></td></tr>
+                    <tr><td class="pick"><span class="z-cb"></span></td><td class="n">238</td><td class="n">6</td><td>shipped</td><td>214.69</td><td class="c-date">2026-12-01 03:40:45</td><td class="pad"></td></tr>
+                    <tr><td class="pick"><span class="z-cb"></span></td><td class="n">237</td><td class="n">10</td><td>delivered</td><td>15.03</td><td class="c-date">2026-11-30 08:03:32</td><td class="pad"></td></tr>
+                    <tr><td class="pick"><span class="z-cb"></span></td><td class="n">236</td><td class="n">10</td><td>pending</td><td>169.43</td><td class="c-date">2026-11-29 12:26:19</td><td class="pad"></td></tr>
                   </tbody>
                 </table>
               </div>
 
-              <div class="win-status">
-                <div class="left">
-                  <span class="limit-check on"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" ><path d="M20 6 9 17l-5-5" /></svg></span>
-                  <span>Limit</span>
-                  <span class="limit-chip"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M5 12h14" /></svg>500<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M5 12h14" /><path d="M12 5v14" /></svg></span>
-                  <span>5 rows in 7 ms</span>
-                </div>
-                <div class="right">
-                  <span>Export <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="m6 9 6 6 6-6" /></svg></span>
-                </div>
+              <div class="z-editbar">
+                <svg class="i"><use href="#i-pencil" /></svg><span class="warn">1 edited row for orders</span>
+                <span class="right"><svg class="i"><use href="#i-plus" /></svg><span>Discard</span><span class="z-apply">Apply</span></span>
               </div>
-            </div>
-
-            <!-- Row editor panel -->
-            <div class="win-editor">
-              <div class="ed-search">
-                <span class="ed-filter">Filter columns</span>
-                <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
-              </div>
-              <div class="ed-fields">
-                <div class="ed-field">
-                  <div class="flabel"><span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><circle cx="7.5" cy="15.5" r="5.5" /><path d="m21 2-9.6 9.6" /><path d="m15.5 7.5 3 3L22 7l-3-3" /></svg>id · INT UNSIGNED</span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></svg></div>
-                  <div class="fvalue">1</div>
-                </div>
-                <div class="ed-field">
-                  <div class="flabel"><span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>customer_id · INT UNSIGNED</span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></svg></div>
-                  <div class="fvalue">42</div>
-                </div>
-                <div class="ed-field">
-                  <div class="flabel"><span>status · VARCHAR</span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></svg></div>
-                  <div class="fvalue">shipped</div>
-                </div>
-                <div class="ed-field">
-                  <div class="flabel"><span>total · DECIMAL(10,2)</span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></svg></div>
-                  <div class="fvalue">129.99</div>
-                </div>
-                <div class="ed-field">
-                  <div class="flabel"><span>created_at · DATETIME</span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></svg></div>
-                  <div class="fvalue">2026-09-20 14:03:11</div>
-                </div>
-                <div class="ed-field dim">
-                  <div class="flabel"><span>notes · TEXT</span><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></svg></div>
-                  <div class="fvalue">&nbsp;</div>
-                </div>
+              <div class="z-status">
+                <span class="lim"><span class="z-cb on"><svg class="i"><use href="#i-check" /></svg></span>Limit</span>
+                <span class="z-step"><svg class="i"><use href="#i-minus" /></svg><span class="mono">500</span><svg class="i"><use href="#i-plus" /></svg></span>
+                <span>212 rows in 3 ms</span>
+                <span class="right">Export <svg class="i"><use href="#i-chev" /></svg></span>
               </div>
             </div>
           </div>
@@ -763,76 +747,377 @@
         </div>
 
         <div class="feat-grid">
-          <div class="feat">
-            <span class="idx">01</span>
-            <div>
-              <h3>GPU-accelerated rendering</h3>
-              <p>GPUI draws the interface on the graphics processor, so scrolling grids and resizing panes stays smooth.</p>
+          <article class="feat">
+            <div class="pv" aria-hidden="true">
+              <svg viewBox="0 0 320 172">
+                <rect class="win" x="20" y="18" width="280" height="170" rx="8" />
+                <rect class="bar" x="20.5" y="18.5" width="279" height="22" rx="7.5" />
+                <path class="ln" d="M20 40.5h280" />
+                <text class="mu" x="32" y="33">id</text><text class="mu" x="64" y="33">status</text><text class="mu" x="162" y="33">total</text><text class="mu" x="210" y="33">created_at</text>
+                <g class="m">
+                  <rect class="even" x="21" y="63" width="278" height="22" /><rect class="even" x="21" y="107" width="278" height="22" /><rect class="even" x="21" y="151" width="278" height="22" />
+                  <text x="32" y="56">249</text><text x="64" y="56">delivered</text><text x="162" y="56">118.52</text><text x="210" y="56" class="mu">12-09 15:30</text>
+                  <text x="32" y="78">247</text><text x="64" y="78">shipped</text><text x="162" y="78">124.04</text><text x="210" y="78" class="mu">12-08 12:15</text>
+                  <text x="32" y="100">246</text><text x="64" y="100">delivered</text><text x="162" y="100">148.99</text><text x="210" y="100" class="mu">12-07 16:38</text>
+                  <text x="32" y="122">245</text><text x="64" y="122">pending</text><text x="162" y="122">220.62</text><text x="210" y="122" class="mu">12-06 21:01</text>
+                  <text x="32" y="144">243</text><text x="64" y="144">shipped</text><text x="162" y="144">204.58</text><text x="210" y="144" class="mu">12-05 05:46</text>
+                  <text x="32" y="166">242</text><text x="64" y="166">delivered</text><text x="162" y="166">74.76</text><text x="210" y="166" class="mu">12-04 10:09</text>
+                </g>
+                <rect class="acc" x="290" y="58" width="4" height="46" rx="2" opacity="0.7" />
+                <path class="acc-s" d="M291 46v-10M287 40l4-5 4 5M291 116v10M287 122l4 5 4-5" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
             </div>
-          </div>
-          <div class="feat">
-            <span class="idx">02</span>
-            <div>
-              <h3>Quick switcher</h3>
-              <p>Fuzzy-find tables, commands, and databases from a single keyboard-driven palette.</p>
+            <div class="txt">
+              <span class="idx">01</span>
+              <div>
+                <h3>GPU-accelerated rendering</h3>
+                <p>GPUI draws the interface on the graphics processor, so scrolling grids and resizing panes stays smooth.</p>
+              </div>
             </div>
-          </div>
-          <div class="feat">
-            <span class="idx">03</span>
-            <div>
-              <h3>Native enclave vault</h3>
-              <p>Credentials and SSH keys are stored in system Keychain / SecretService, with zero third-party telemetry.</p>
+          </article>
+
+          <article class="feat">
+            <div class="pv" aria-hidden="true">
+              <svg viewBox="0 0 320 172">
+                <g class="shadow"><rect class="win" x="34" y="16" width="252" height="146" rx="8" /></g>
+                <path class="ln" d="M34 44.5h252" />
+                <g class="ico" transform="translate(44 23) scale(0.6)"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></g>
+                <text x="64" y="34">ord</text><rect class="acc" x="83" y="24" width="1.5" height="14" />
+                <text class="mu sm" x="44" y="60">Open Tabs</text>
+                <rect class="bar" x="38" y="66" width="244" height="22" rx="5" />
+                <g class="ico" transform="translate(46 71) scale(0.5)"><path d="M12 3v18" /><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M3 9h18M3 15h18" /></g>
+                <text x="64" y="81">orders</text>
+                <path class="acc-s" d="M265 77l3 3 6-6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                <text class="mu sm" x="44" y="104">Tables &amp; Views</text>
+                <g class="ico" transform="translate(46 113) scale(0.5)"><path d="M12 3v18" /><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M3 9h18M3 15h18" /></g>
+                <text x="64" y="123"><tspan class="b">ord</tspan>er_items</text>
+                <g class="ico" transform="translate(46 135) scale(0.5)"><path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" /><circle cx="12" cy="12" r="3" /></g>
+                <text x="64" y="145"><tspan class="b">ord</tspan>er_totals</text>
+                <rect x="232" y="23" width="44" height="16" rx="4" class="bar" /><text class="mu sm m" x="240" y="35">⌘ K</text>
+              </svg>
             </div>
-          </div>
-          <div class="feat">
-            <span class="idx">04</span>
-            <div>
-              <h3>Console &amp; query history</h3>
-              <p>Every statement sent is logged to a per-session console, and what you run is kept in a searchable history per connection.</p>
+            <div class="txt">
+              <span class="idx">02</span>
+              <div>
+                <h3>Quick switcher</h3>
+                <p>Fuzzy-find tables, commands, and databases from a single keyboard-driven palette.</p>
+              </div>
             </div>
-          </div>
-          <div class="feat">
-            <span class="idx">05</span>
-            <div>
-              <h3>Data export</h3>
-              <p>Dump result sets or whole tables to CSV, JSON, or SQL with a couple of clicks.</p>
+          </article>
+
+          <article class="feat">
+            <div class="pv" aria-hidden="true">
+              <svg viewBox="0 0 320 172">
+                <rect class="win" x="34" y="18" width="252" height="136" rx="8" />
+                <text class="mu sm" x="50" y="42">Password</text>
+                <rect class="win" x="50" y="48" width="220" height="24" rx="5" />
+                <text class="m" x="60" y="64">••••••••••••</text>
+                <g class="ico" transform="translate(248 53) scale(0.58)"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" /></g>
+                <text class="mu sm" x="50" y="94">SSH passphrase</text>
+                <rect class="win" x="50" y="100" width="220" height="24" rx="5" />
+                <text class="m" x="60" y="116">••••••••</text>
+                <rect class="sel" x="50" y="132" width="156" height="16" rx="8" />
+                <g class="ico" transform="translate(57 134) scale(0.5)" style="color:var(--z-violet)"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></g>
+                <text class="sm acc-t" x="72" y="143">Kept in the system keychain</text>
+              </svg>
             </div>
-          </div>
-          <div class="feat">
-            <span class="idx">06</span>
-            <div>
-              <h3>Light &amp; dark themes</h3>
-              <p>Polished themes for both modes out of the box, with custom theme files if you want your own palette.</p>
+            <div class="txt">
+              <span class="idx">03</span>
+              <div>
+                <h3>Native enclave vault</h3>
+                <p>Credentials and SSH keys are stored in system Keychain / SecretService, with zero third-party telemetry.</p>
+              </div>
             </div>
-          </div>
-          <div class="feat">
-            <span class="idx">07</span>
-            <div>
-              <h3>Edit query results</h3>
-              <p>Change a SELECT's rows in place when they trace back to one table, review the exact SQL, and undo before you apply.</p>
+          </article>
+
+          <article class="feat">
+            <div class="pv" aria-hidden="true">
+              <svg viewBox="0 0 320 172">
+                <rect class="win" x="18" y="18" width="284" height="170" rx="8" />
+                <rect class="win" x="28" y="28" width="160" height="20" rx="5" /><text class="mu" x="36" y="42">Search history</text>
+                <text class="mu sm" x="232" y="42">4 statements</text>
+                <rect class="bar" x="18.5" y="56" width="283" height="20" />
+                <path class="ln" d="M18 56.5h284M18 76.5h284" />
+                <text class="mu sm" x="28" y="70">Time</text><text class="mu sm" x="82" y="70">SQL</text><text class="mu sm" x="236" y="70">Result</text>
+                <g class="m">
+                  <text class="mu" x="28" y="92">18:25</text><text x="82" y="92"><tspan class="kw">select</tspan> * <tspan class="kw">from</tspan> orders</text><text x="236" y="92">12 rows</text>
+                  <rect class="even" x="19" y="99" width="282" height="22" />
+                  <text class="mu" x="28" y="114">17:30</text><text x="82" y="114"><tspan class="kw">select</tspan> * <tspan class="kw">from</tspan> oders</text><text class="del" x="236" y="114">Error</text>
+                  <text class="mu" x="28" y="136">16:30</text><text x="82" y="136"><tspan class="kw">update</tspan> orders <tspan class="kw">set</tspan> …</text><text x="236" y="136">1 updated</text>
+                  <rect class="even" x="19" y="143" width="282" height="22" />
+                  <text class="mu" x="28" y="158">13:30</text><text x="82" y="158"><tspan class="kw">select</tspan> count(*) …</text><text x="236" y="158">1 row</text>
+                </g>
+              </svg>
             </div>
-          </div>
-          <div class="feat">
-            <span class="idx">08</span>
-            <div>
-              <h3>CSV import</h3>
-              <p>Map a CSV file onto an existing table or create one with inferred types, preview it, and check it in a rolled-back run first.</p>
+            <div class="txt">
+              <span class="idx">04</span>
+              <div>
+                <h3>Console &amp; query history</h3>
+                <p>Every statement sent is logged to a per-session console, and what you run is kept in a searchable history per connection.</p>
+              </div>
             </div>
-          </div>
-          <div class="feat">
-            <span class="idx">09</span>
-            <div>
-              <h3>Charts &amp; dashboards</h3>
-              <p>Chart any result as a line, bar, or area chart, and save dashboards of read-only SQL widgets that share variables.</p>
+          </article>
+
+          <article class="feat">
+            <div class="pv" aria-hidden="true">
+              <svg viewBox="0 0 320 172">
+                <rect class="win" x="18" y="128" width="284" height="40" rx="0" />
+                <rect class="bar" x="18" y="140" width="284" height="28" />
+                <path class="ln" d="M18 140.5h284" />
+                <text class="mu" x="30" y="158">212 rows in 3 ms</text>
+                <text x="240" y="158">Export</text>
+                <path class="ico" d="M279 152l3.5 3.5 3.5-3.5" style="color:var(--z-fg)" />
+                <g class="shadow"><rect class="win" x="168" y="14" width="124" height="118" rx="7" /></g>
+                <rect class="bar" x="173" y="20" width="114" height="20" rx="4" />
+                <g class="ico" transform="translate(180 23) scale(0.55)"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /></g>
+                <text x="198" y="34">CSV</text>
+                <g class="ico" transform="translate(180 45) scale(0.55)"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" /></g>
+                <text x="198" y="56">JSON</text>
+                <g class="ico" transform="translate(180 67) scale(0.55)"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5V19A9 3 0 0 0 21 19V5" /><path d="M3 12A9 3 0 0 0 21 12" /></g>
+                <text x="198" y="78">SQL INSERTs</text>
+                <g class="ico" transform="translate(180 89) scale(0.55)"><path d="M4 7V4h16v3M9 20h6M12 4v16" /></g>
+                <text x="198" y="100">Markdown</text>
+                <path class="ln" d="M173 109.5h114" />
+                <text class="mu" x="180" y="125">Whole table…</text>
+                <g class="m sm">
+                  <text class="mu" x="30" y="34">id,status,total</text>
+                  <text x="30" y="50">249,delivered,118.52</text>
+                  <text x="30" y="66">247,shipped,124.04</text>
+                  <text x="30" y="82">246,delivered,148.99</text>
+                  <text class="mu" x="30" y="98">…</text>
+                </g>
+              </svg>
             </div>
-          </div>
-          <div class="feat">
-            <span class="idx">10</span>
-            <div>
-              <h3>Agents panel</h3>
-              <p>An optional chat with the model provider you pick, limited per connection to what it may see and run, with writes you approve.</p>
+            <div class="txt">
+              <span class="idx">05</span>
+              <div>
+                <h3>Data export</h3>
+                <p>Dump result sets or whole tables to CSV, JSON, or SQL with a couple of clicks.</p>
+              </div>
             </div>
-          </div>
+          </article>
+
+          <article class="feat">
+            <div class="pv" aria-hidden="true">
+              <svg viewBox="0 0 320 172">
+                <defs><clipPath id="pv-half"><path d="M0 0H196L124 172H0Z" /></clipPath><clipPath id="pv-win"><rect x="26" y="18" width="268" height="140" rx="8" /></clipPath></defs>
+                <g clip-path="url(#pv-win)">
+                  <rect x="26" y="18" width="268" height="140" fill="#16171D" />
+                  <rect x="26" y="18" width="268" height="20" fill="#161720" />
+                  <rect x="26" y="38" width="70" height="120" fill="#1A1B23" />
+                  <path d="M26 38.5h268M96.5 38v120" stroke="#2E3244" />
+                  <g style="font-family:var(--mono);font-size:10.5px">
+                    <text x="108" y="60" fill="#A193FF">SELECT</text><text x="152" y="60" fill="#C0CAF5">*</text>
+                    <text x="108" y="76" fill="#A193FF">FROM</text><text x="140" y="76" fill="#C1B9FF">orders</text>
+                    <text x="108" y="92" fill="#A193FF">WHERE</text><text x="146" y="92" fill="#C0CAF5">status =</text><text x="204" y="92" fill="#9ECE6A">'shipped'</text>
+                  </g>
+                  <rect x="97" y="106" width="197" height="16" fill="#1D1E23" /><rect x="97" y="122" width="197" height="16" fill="#453D58" /><rect x="97" y="138" width="197" height="16" fill="#1D1E23" />
+                  <g fill="#C0CAF5" style="font-size:10px"><text x="36" y="58">orders</text><text x="36" y="74">customers</text><text x="36" y="90">products</text></g>
+                  <rect x="40" y="24" width="30" height="8" rx="4" fill="#BB9AF7" />
+                  <g clip-path="url(#pv-half)">
+                    <rect x="26" y="18" width="268" height="140" fill="#FFFFFF" />
+                    <rect x="26" y="18" width="268" height="20" fill="#F4F5F8" />
+                    <rect x="26" y="38" width="70" height="120" fill="#F4F5F8" />
+                    <path d="M26 38.5h268M96.5 38v120" stroke="#D5D8E1" />
+                    <g style="font-family:var(--mono);font-size:10.5px">
+                      <text x="108" y="60" fill="#6800F4">SELECT</text><text x="152" y="60" fill="#040517">*</text>
+                      <text x="108" y="76" fill="#6800F4">FROM</text><text x="140" y="76" fill="#6447C6">orders</text>
+                      <text x="108" y="92" fill="#6800F4">WHERE</text><text x="146" y="92" fill="#040517">status =</text><text x="204" y="92" fill="#006C21">'shipped'</text>
+                    </g>
+                    <rect x="97" y="106" width="197" height="16" fill="#F4F5F8" /><rect x="97" y="122" width="197" height="16" fill="#DFDCF8" /><rect x="97" y="138" width="197" height="16" fill="#F4F5F8" />
+                    <g fill="#1E202B" style="font-size:10px"><text x="36" y="58">orders</text><text x="36" y="74">customers</text><text x="36" y="90">products</text></g>
+                    <rect x="40" y="24" width="30" height="8" rx="4" fill="#7C4DFF" />
+                  </g>
+                </g>
+                <rect x="26.5" y="18.5" width="267" height="139" rx="7.5" fill="none" stroke="var(--line)" />
+              </svg>
+            </div>
+            <div class="txt">
+              <span class="idx">06</span>
+              <div>
+                <h3>Light &amp; dark themes</h3>
+                <p>Polished themes for both modes out of the box, with custom theme files if you want your own palette.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="feat">
+            <div class="pv" aria-hidden="true">
+              <svg viewBox="0 0 320 172">
+                <rect class="win" x="18" y="18" width="284" height="170" rx="8" />
+                <rect class="bar" x="18.5" y="18.5" width="283" height="22" rx="7.5" />
+                <path class="ln" d="M18 40.5h284" />
+                <text class="mu" x="30" y="33">id</text><text class="mu" x="86" y="33">status</text><text class="mu" x="172" y="33">total</text><text class="mu" x="234" y="33">notes</text>
+                <g class="m">
+                  <text x="30" y="56">249</text><text x="86" y="56">delivered</text><text x="172" y="56">118.52</text><text class="mu" x="234" y="56">NULL</text>
+                  <rect class="even" x="19" y="63" width="282" height="22" />
+                  <text x="30" y="78">247</text>
+                  <rect class="ok-bg" x="84" y="67" width="52" height="14" rx="2" />
+                  <text x="86" y="78">shipped</text><path class="ln u" d="M86 80.5h47" style="stroke:var(--z-fg)" />
+                  <text x="172" y="78">124.04</text><text class="mu" x="234" y="78">NULL</text>
+                  <rect class="new-bg" x="19" y="85" width="282" height="22" />
+                  <text class="mu" x="30" y="100">default</text>
+                  <text x="86" y="100">pending</text><path class="ln u" d="M86 102.5h47" style="stroke:var(--z-fg)" />
+                  <text x="172" y="100">59.50</text><path class="ln u" d="M172 102.5h34" style="stroke:var(--z-fg)" />
+                  <text class="mu" x="234" y="100">default</text>
+                  <rect class="del-bg" x="19" y="107" width="282" height="22" />
+                  <g class="mu"><text x="30" y="122">245</text><text x="86" y="122">delivered</text><text x="172" y="122">220.62</text><text x="234" y="122">NULL</text></g>
+                  <path class="del-s" d="M28 118.5h236" />
+                </g>
+                <rect class="bar" x="18.5" y="140" width="283" height="32" />
+                <path class="ln" d="M18 140.5h284" />
+                <text class="warn" x="30" y="160">3 changes for orders</text>
+                <text x="180" y="160">Show SQL</text>
+                <rect class="acc" x="240" y="148" width="48" height="18" rx="5" /><text class="on-acc" x="250" y="160">Apply</text>
+              </svg>
+            </div>
+            <div class="txt">
+              <span class="idx">07</span>
+              <div>
+                <h3>Edit query results</h3>
+                <p>Change a SELECT's rows in place when they trace back to one table, review the exact SQL, and undo before you apply.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="feat">
+            <div class="pv" aria-hidden="true">
+              <svg viewBox="0 0 320 172">
+                <text class="mu sm" x="26" y="28">customers.csv</text>
+                <text class="mu sm" x="190" y="28">customers</text>
+                <g>
+                  <rect class="win" x="24" y="38" width="104" height="24" rx="5" /><text class="m" x="34" y="54">email</text>
+                  <rect class="win" x="24" y="70" width="104" height="24" rx="5" /><text class="m" x="34" y="86">Full Name</text>
+                  <rect class="win" x="24" y="102" width="104" height="24" rx="5" /><text class="m" x="34" y="118">Signed Up</text>
+                  <rect class="win" x="24" y="134" width="104" height="24" rx="5" /><text class="m" x="34" y="150">VIP</text>
+                </g>
+                <path class="acc-s" d="M132 50h48M132 82h48M132 114h48M132 146h48M174 46l6 4-6 4M174 78l6 4-6 4M174 110l6 4-6 4M174 142l6 4-6 4" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                <g>
+                  <rect class="win" x="188" y="38" width="110" height="24" rx="5" /><text x="198" y="54">email</text><text class="mu sm" x="258" y="54">TEXT</text>
+                  <rect class="win" x="188" y="70" width="110" height="24" rx="5" /><text x="198" y="86">full_name</text><text class="mu sm" x="258" y="86">TEXT</text>
+                  <rect class="win" x="188" y="102" width="110" height="24" rx="5" /><text x="198" y="118">signed_up</text><text class="mu sm" x="258" y="118">DATE</text>
+                  <rect class="win" x="188" y="134" width="110" height="24" rx="5" /><text x="198" y="150">vip</text><text class="mu sm" x="258" y="150">BOOL</text>
+                </g>
+              </svg>
+            </div>
+            <div class="txt">
+              <span class="idx">08</span>
+              <div>
+                <h3>CSV import</h3>
+                <p>Map a CSV file onto an existing table or create one with inferred types, preview it, and check it in a rolled-back run first.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="feat">
+            <div class="pv" aria-hidden="true">
+              <svg viewBox="0 0 320 172">
+                <rect class="win" x="18" y="18" width="136" height="138" rx="8" />
+                <text x="28" y="36" class="b">Orders by month</text>
+                <path class="ln" d="M28 140.5h116" />
+                <g class="acc">
+                  <rect x="32" y="110" width="12" height="30" rx="2" opacity="0.45" />
+                  <rect x="50" y="68" width="12" height="72" rx="2" opacity="0.6" />
+                  <rect x="68" y="74" width="12" height="66" rx="2" opacity="0.75" />
+                  <rect x="86" y="62" width="12" height="78" rx="2" />
+                  <rect x="104" y="80" width="12" height="60" rx="2" opacity="0.75" />
+                  <rect x="122" y="96" width="12" height="44" rx="2" opacity="0.6" />
+                </g>
+                <rect class="win" x="166" y="18" width="136" height="64" rx="8" />
+                <text x="176" y="36" class="b">Revenue</text>
+                <text x="176" y="64" class="m" style="font-size:17px">$41,092</text>
+                <rect class="win" x="166" y="92" width="136" height="64" rx="8" />
+                <text x="176" y="110" class="b">Daily signups</text>
+                <path class="acc-s" d="M176 144c10-2 14-14 24-12s12 8 22 4 10-16 20-18 14 6 22 4 10-8 12-10" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+            </div>
+            <div class="txt">
+              <span class="idx">09</span>
+              <div>
+                <h3>Charts &amp; dashboards</h3>
+                <p>Chart any result as a line, bar, or area chart, and save dashboards of read-only SQL widgets that share variables.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="feat">
+            <div class="pv" aria-hidden="true">
+              <svg viewBox="0 0 320 172">
+                <rect class="win" x="40" y="12" width="240" height="176" rx="8" />
+                <text x="52" y="30" class="b">Agent</text><text class="mu" x="92" y="30">CRUD</text><path class="ico" d="M127 25l3 3 3-3" />
+                <path class="ln" d="M40 38.5h240" />
+                <rect class="sel" x="120" y="46" width="150" height="22" rx="8" />
+                <text x="130" y="61">Mark order 245 shipped</text>
+                <rect class="bar" x="50" y="74" width="220" height="76" rx="6" />
+                <text class="sm b" x="60" y="89">Approval needed</text>
+                <text class="m sm" x="60" y="103"><tspan class="kw">UPDATE</tspan> orders</text>
+                <text class="m sm" x="60" y="114"><tspan class="kw">SET</tspan> status = <tspan class="str">'shipped'</tspan></text>
+                <text class="m sm" x="60" y="125"><tspan class="kw">WHERE</tspan> id = 245;</text>
+                <rect class="acc" x="60" y="131" width="56" height="13" rx="3" /><text class="on-acc sm" x="69" y="141">Approve</text>
+                <text class="sm" x="128" y="141">Reject</text>
+                <rect class="win" x="50" y="156" width="196" height="22" rx="5" /><text class="mu" x="58" y="170">Ask about this database</text>
+                <rect class="acc" x="254" y="156" width="18" height="22" rx="5" />
+                <path d="M259 162l9 5-9 5 2-5z" class="on-acc" />
+              </svg>
+            </div>
+            <div class="txt">
+              <span class="idx">10</span>
+              <div>
+                <h3>Agents panel</h3>
+                <p>An optional chat with the model provider you pick, limited per connection to what it may see and run, with writes you approve.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="feat">
+            <div class="pv" aria-hidden="true">
+              <svg viewBox="0 0 320 172">
+                <rect class="win" x="30" y="16" width="260" height="140" rx="8" />
+                <text class="mu sm" x="44" y="36">When this connection writes</text>
+                <g>
+                  <circle class="win" cx="52" cy="56" r="6" /><text x="66" y="60">Read-only</text><text class="mu sm" x="170" y="60">never writes</text>
+                  <circle class="win" cx="52" cy="80" r="6" /><text x="66" y="84">Confirm writes</text><text class="mu sm" x="170" y="84">asks every time</text>
+                  <rect class="sel" x="40" y="94" width="240" height="24" rx="5" />
+                  <circle class="acc" cx="52" cy="106" r="6" /><circle class="on-acc" cx="52" cy="106" r="2.2" /><text x="66" y="110" class="b">Staged edits</text><text class="mu sm" x="170" y="110">review, then apply</text>
+                  <circle class="win" cx="52" cy="132" r="6" /><text x="66" y="136">Auto-apply</text><text class="mu sm" x="170" y="136">writes at once</text>
+                </g>
+              </svg>
+            </div>
+            <div class="txt">
+              <span class="idx">11</span>
+              <div>
+                <h3>Safety modes</h3>
+                <p>Each connection picks how it writes: read-only, a question before every write, staged edits you review, or straight through.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="feat">
+            <div class="pv" aria-hidden="true">
+              <svg viewBox="0 0 320 172">
+                <rect class="win" x="18" y="18" width="284" height="170" rx="8" />
+                <g class="m">
+                  <text class="mu" x="30" y="42">1</text><text x="48" y="42" class="kw">BEGIN;</text>
+                  <text class="mu" x="30" y="60">2</text><text x="48" y="60"><tspan class="kw">UPDATE</tspan> accounts <tspan class="kw">SET</tspan> balance =</text>
+                  <text class="mu" x="30" y="78">3</text><text x="48" y="78">  balance - <tspan class="ty">25</tspan> <tspan class="kw">WHERE</tspan> id = <tspan class="ty">7</tspan>;</text>
+                  <text class="mu" x="30" y="96">4</text><text x="48" y="96"><tspan class="kw">SELECT</tspan> * <tspan class="kw">FROM</tspan> accounts;</text>
+                </g>
+                <rect class="bar" x="18.5" y="138" width="283" height="34" />
+                <path class="ln" d="M18 138.5h284" />
+                <circle class="new" cx="32" cy="155" r="4" />
+                <text class="new" x="42" y="159">Transaction open</text>
+                <rect class="win" x="168" y="146" width="52" height="18" rx="5" /><text x="178" y="159">Commit</text>
+                <rect class="win" x="226" y="146" width="64" height="18" rx="5" /><text x="234" y="159">Roll back</text>
+              </svg>
+            </div>
+            <div class="txt">
+              <span class="idx">12</span>
+              <div>
+                <h3>A session per query tab</h3>
+                <p>Each tab keeps its own server connection, so a BEGIN in one run and the COMMIT in the next land together, and the tab says when a transaction is open.</p>
+              </div>
+            </div>
+          </article>
         </div>
       </div>
     </section>
