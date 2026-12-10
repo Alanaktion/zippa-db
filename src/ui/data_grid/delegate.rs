@@ -18,13 +18,13 @@ use gpui_kit::component::{ActiveTheme, Icon, Sizable, Size, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Context, Div, Entity, Focusable as _, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent,
-    Pixels, SharedString, Stateful, Window, div, px,
+    Pixels, SharedString, Stateful, Window, div, px, relative,
 };
 
 use crate::db::Engine;
 use crate::db::export::Format;
 use crate::db::query::{self, Cell, QueryResult};
-use crate::settings::Settings;
+use crate::settings::{self, Settings};
 
 use super::layout::MIN_COLUMN_WIDTH;
 
@@ -48,6 +48,8 @@ pub(super) struct ResultDelegate {
     /// would be about.
     pub(super) focused_row: Option<usize>,
     pub(super) font: SharedString,
+    /// The grid's text size, zoom included (`settings::grid_font_size`).
+    pub(super) text_size: Pixels,
     pub(super) sorting: Sorting,
     /// Column the rows are sorted by, for the header arrow. Held by name, so
     /// it survives a result whose columns moved.
@@ -216,12 +218,12 @@ impl TableDelegate for ResultDelegate {
         self.rows()
     }
 
-    fn column(&self, col_ix: usize, _: &App) -> Column {
+    fn column(&self, col_ix: usize, cx: &App) -> Column {
         let Some(data_ix) = self.data_column(col_ix) else {
             // Picking rows is not a value, so its column neither sorts nor
-            // resizes.
+            // resizes. The box is sized in rems, so the column follows zoom.
             return Column::new("", "")
-                .width(px(PICK_WIDTH))
+                .width(px(PICK_WIDTH * Settings::global(cx).zoom_factor()))
                 .resizable(false)
                 .p_0();
         };
@@ -403,6 +405,14 @@ impl TableDelegate for ResultDelegate {
             // The table paints its selected-cell tint over this, so the editor
             // carries its own background to stay readable underneath it.
             let pad = cell_padding();
+            // The kit's `xsmall` box is 1.25rem tall with a 1.25rem line,
+            // which holds the default size at any zoom. A larger grid size
+            // would clip in it, so then the line follows the text and the
+            // box fills the row.
+            let default = px(f32::from(settings::DEFAULT_GRID_FONT_SIZE))
+                * Settings::global(cx).zoom_factor();
+            let enlarged = self.text_size > default;
+            let row = settings::grid_row_height(self.text_size);
             return div()
                 .size_full()
                 .px(pad.left)
@@ -414,7 +424,13 @@ impl TableDelegate for ResultDelegate {
                         .xsmall()
                         .appearance(false)
                         .bordered(false)
-                        .font_family(self.font.clone()),
+                        .font_family(self.font.clone())
+                        .text_size(self.text_size)
+                        .when(enlarged, |input| {
+                            input
+                                .line_height(relative(1.25))
+                                .h(row - pad.top - pad.bottom)
+                        }),
                 )
                 .into_any_element();
         }
@@ -430,7 +446,7 @@ impl TableDelegate for ResultDelegate {
             // The gap keeps a right-aligned number off the next column's text.
             .when(numeric, |cell| cell.text_right().pr_2())
             .font_family(self.font.clone())
-            .text_xs();
+            .text_size(self.text_size);
         let deleted = self.is_deleted(row_ix);
         let cell = if deleted {
             // A deleted row is going whatever its cells hold, so the value is

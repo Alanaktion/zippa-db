@@ -16,7 +16,7 @@
 
 ## Highlights
 
-- **Connections.** Saved connections in tabs, passwords in the OS keychain, per-connection color tags, SSL modes, SSH tunnels. Open a SQLite file that lives on an SSH host: it is copied down over SFTP, edited locally, and uploaded when you say so, with a warning if the server's copy changed in the meantime. Open a local SQLite file from the launcher, File › Open SQLite File…, by dropping it on the launcher, or with `zippa-db path/to.db`. Your workspace restores on launch, window size and splits included.
+- **Connections.** Saved connections in tabs you can drag (or move with `Ctrl`+`Shift`+`PgUp`/`PgDn`) into any order, passwords in the OS keychain, per-connection color tags, SSL modes, SSH tunnels. Open a SQLite file that lives on an SSH host: it is copied down over SFTP, edited locally, and uploaded when you say so, with a warning if the server's copy changed in the meantime. Open a local SQLite file from the launcher, File › Open SQLite File…, by dropping it on the launcher, or with `zippa-db path/to.db`. Your workspace restores on launch, window size and splits included.
 - **Safety modes.** Read-only (enforced by the server *and* your SQL), confirm writes, staged edits, or auto-apply — per connection.
 - **SQL editor.** Highlighting, table/column/keyword completion, run statement / selection / script, per-tab pinned connections so transactions survive across runs, `EXPLAIN` plan trees, `:name` / `$name` query variables, and a failed run underlined where the server says it went wrong (`F8` goes there).
 - **Tables.** Page (with a total row count, an estimate on large Postgres/MySQL tables, and paging keys), sort, filter, and quick-search; headers mark primary and foreign keys and show each column's type, nullability, and default; stage cell edits (type over a cell, or paste a tab-separated block from a spreadsheet), new rows, and deletions, then apply them together.
@@ -26,8 +26,9 @@
 - **Backups.** Whole-database backups through `pg_dump` / `mysqldump`, optionally gzipped, with the password kept off the command line.
 - **Agents panel.** An optional chat beside a connection that talks to a model provider you choose: OpenAI, Anthropic, DeepSeek, Google Gemini, Mistral, xAI, Groq, OpenRouter, a local Ollama or LM Studio, or any number of OpenAI-compatible endpoints you save yourself, each with its own key in the OS keychain. Nothing is sent until you give it a key (or a local server) and send a message; what the model can see and do is chosen per connection (none, schema only, read-only SQL, CRUD, or full), reads run in a read-only session, and every write can require your approval. Schema and row data you let it read go to that provider.
 - **Query history.** Every statement you run from a query tab, kept per connection on disk (or in memory only, or not at all), searchable, with an All connections view and a one-click reopen in a new tab — `Ctrl`/`Cmd`+`Shift`+`H`. Count and age limits are in Settings › History.
-- **Server tools.** A console of every statement sent, connection information, process list, server variables, query digest, and user management (Postgres/MySQL), plus SQLite maintenance.
+- **Server tools.** A console of every statement sent, connection information, process list (with auto-refresh), server variables, query digest, and user management (Postgres/MySQL), plus SQLite maintenance.
 - **Keyboard first.** Every command is in the menu bar, nearly all with a shortcut — `Ctrl`+`/` lists them all.
+- **Zoom and text sizes.** View › Zoom In / Out / Actual Size (`Ctrl`/`Cmd`+`=` / `-` / `0`) scales the whole UI from 50% to 150%; the SQL editor's and the result grid's text sizes are set apart in Settings › Appearance, and grid rows follow theirs.
 
 ## Getting started
 

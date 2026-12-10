@@ -7,7 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::NumberInput;
 use gpui_kit::component::{ActiveTheme, Disableable, IconName, Sizable, h_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, div, px};
+use gpui_kit::{Context, div, rems};
 
 use crate::ui::busy::{busy_label, with_elapsed};
 
@@ -200,8 +200,10 @@ impl TableView {
                             .child("Limit"),
                     )
                     .child(
+                        // In rems, so the box widens with zoom along with the
+                        // number in it.
                         div()
-                            .w(px(88.))
+                            .w(rems(5.5))
                             .child(
                                 NumberInput::new(&self.limit_input)
                                     .xsmall()

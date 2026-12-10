@@ -13,7 +13,7 @@ use std::sync::{LazyLock, OnceLock};
 use anyhow::Result;
 use gpui_kit::component::scroll::ScrollbarMode;
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode, ThemeRegistry};
-use gpui_kit::{App, AppContext as _, Global, SharedString, Window, WindowAppearance};
+use gpui_kit::{App, AppContext as _, Global, Pixels, SharedString, Window, WindowAppearance, px};
 use serde::{Deserialize, Serialize};
 
 use crate::db::agent::presets::{self, Choices, CustomProvider, PresetChoice, ProviderKey};
@@ -36,6 +36,34 @@ const BUILTIN_THEMES: &[&str] = include!(concat!(env!("OUT_DIR"), "/builtin_them
 /// Names of Zippa's own theme, used as the out-of-the-box default.
 const ZIPPA_DARK: &str = "Zippa Dark";
 const ZIPPA_LIGHT: &str = "Zippa Light";
+
+/// The zoom steps, in percent, that zooming in and out walks through —
+/// a browser's, so each step is a size people already know.
+///
+/// It stops at 150%: past that, controls whose heights the kit fixes in
+/// pixels (tab strips, the title bar) start to clip their text.
+pub const ZOOM_LEVELS: [u16; 9] = [50, 67, 75, 80, 90, 100, 110, 125, 150];
+/// Actual size.
+pub const DEFAULT_ZOOM: u16 = 100;
+
+/// The SQL editor's text size at actual size: the kit's code size.
+pub const DEFAULT_EDITOR_FONT_SIZE: u16 = 13;
+/// The result grid's text size at actual size: the `text_xs` it was drawn
+/// at before the size was a setting.
+pub const DEFAULT_GRID_FONT_SIZE: u16 = 12;
+/// The range a font size setting is held to, so a hand-edited file cannot
+/// ask for text no one can read or a row taller than the window.
+pub const MIN_FONT_SIZE: u16 = 8;
+pub const MAX_FONT_SIZE: u16 = 32;
+
+/// The UI's base size (one rem) and the code size at actual size, when the
+/// theme names neither: the kit's own defaults.
+const BASE_FONT_SIZE: f32 = 16.;
+const BASE_MONO_FONT_SIZE: f32 = 13.;
+
+/// A grid row at the default size is the kit's `xsmall` row, 26px for
+/// 12px text; other sizes keep that proportion.
+const GRID_ROW_PER_TEXT: f32 = 26. / 12.;
 
 /// Rows a table view asks for per page until the user says otherwise.
 pub const DEFAULT_PAGE_SIZE: usize = 500;
@@ -136,6 +164,14 @@ pub struct Settings {
     pub editor_font: Option<SharedString>,
     /// Font family for the result grid; `None` is the theme's monospace family.
     pub grid_font: Option<SharedString>,
+    /// The SQL editor's text size in points at actual size; zoom scales it.
+    pub editor_font_size: u16,
+    /// The result grid's text size in points at actual size; zoom scales it,
+    /// and the grid's rows follow it.
+    pub grid_font_size: u16,
+    /// The whole UI's zoom, in percent: one of [`ZOOM_LEVELS`], 100 being
+    /// actual size.
+    pub zoom: u16,
     /// Whether typing `NULL` into a cell stages SQL `NULL` rather than the
     /// four characters. On by default.
     pub coerce_null_literal: bool,
@@ -215,6 +251,9 @@ impl Default for Settings {
             dark_theme: None,
             editor_font: None,
             grid_font: None,
+            editor_font_size: DEFAULT_EDITOR_FONT_SIZE,
+            grid_font_size: DEFAULT_GRID_FONT_SIZE,
+            zoom: DEFAULT_ZOOM,
             coerce_null_literal: true,
             stripe_rows: true,
             always_show_scrollbars: true,
@@ -277,6 +316,15 @@ impl Settings {
             max_entries: self.query_history_limit,
             max_age_days: self.query_history_days,
         }
+    }
+
+    /// The zoom as a factor, held to the range the steps cover so a
+    /// hand-edited file cannot shrink the window to nothing.
+    pub fn zoom_factor(&self) -> f32 {
+        f32::from(
+            self.zoom
+                .clamp(ZOOM_LEVELS[0], ZOOM_LEVELS[ZOOM_LEVELS.len() - 1]),
+        ) / 100.
     }
 
     /// The settings in force.
@@ -413,7 +461,104 @@ fn apply(window: Option<&mut Window>, cx: &mut App) {
         .unwrap_or_else(|| cx.window_appearance());
 
     Theme::change(mode_for(settings.appearance, system), window, cx);
+    apply_zoom(settings.zoom_factor(), cx);
     apply_scrollbars(settings.always_show_scrollbars, cx);
+}
+
+/// Scale the UI by `zoom`.
+///
+/// The kit sizes its text, padding, and controls in rems, and the root sets
+/// the window's rem from the theme's `font_size` on every draw, so scaling
+/// that one size scales the whole window, dialogs and the settings window
+/// included. The base is the theme's own size, not the one in force, so a
+/// second apply does not compound the first; a theme that names no size
+/// leaves the last one in place on `Theme::change`, which is why it is
+/// always written here.
+fn apply_zoom(zoom: f32, cx: &mut App) {
+    let (font_size, mono_font_size) = {
+        let theme = Theme::global(cx);
+        let config = if theme.mode.is_dark() {
+            &theme.dark_theme
+        } else {
+            &theme.light_theme
+        };
+        (
+            px(config.font_size.unwrap_or(BASE_FONT_SIZE) * zoom),
+            px(config.mono_font_size.unwrap_or(BASE_MONO_FONT_SIZE) * zoom),
+        )
+    };
+    let theme = Theme::global(cx);
+    if theme.font_size == font_size && theme.mono_font_size == mono_font_size {
+        return;
+    }
+    Theme::update(cx, |theme| {
+        theme.font_size = font_size;
+        theme.mono_font_size = mono_font_size;
+    });
+}
+
+/// The zoom step after `current` in the direction asked, or `current` at
+/// either end. A value between steps (a hand-edited file) moves to the
+/// nearest step that way.
+pub fn next_zoom(current: u16, zoom_in: bool) -> u16 {
+    if zoom_in {
+        ZOOM_LEVELS
+            .into_iter()
+            .find(|&level| level > current)
+            .unwrap_or(current.max(ZOOM_LEVELS[ZOOM_LEVELS.len() - 1]))
+    } else {
+        ZOOM_LEVELS
+            .into_iter()
+            .rev()
+            .find(|&level| level < current)
+            .unwrap_or(current.min(ZOOM_LEVELS[0]))
+    }
+}
+
+/// Zoom the whole UI one step in.
+pub fn zoom_in(cx: &mut App) {
+    update(cx, |settings| {
+        settings.zoom = next_zoom(settings.zoom, true)
+    });
+}
+
+/// Zoom the whole UI one step out.
+pub fn zoom_out(cx: &mut App) {
+    update(cx, |settings| {
+        settings.zoom = next_zoom(settings.zoom, false)
+    });
+}
+
+/// Back to actual size.
+pub fn reset_zoom(cx: &mut App) {
+    update(cx, |settings| settings.zoom = DEFAULT_ZOOM);
+}
+
+/// A font size setting, held to the range it may take, at the current zoom.
+fn scaled(size: u16, settings: &Settings) -> Pixels {
+    px(f32::from(size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)) * settings.zoom_factor())
+}
+
+/// The SQL editor's text size, zoom included.
+pub fn editor_font_size(cx: &App) -> Pixels {
+    let settings = Settings::global(cx);
+    scaled(settings.editor_font_size, settings)
+}
+
+/// The result grid's text size, zoom included.
+pub fn grid_font_size(cx: &App) -> Pixels {
+    grid_text_size(Settings::global(cx))
+}
+
+/// The result grid's text size that `settings` ask for, zoom included.
+pub fn grid_text_size(settings: &Settings) -> Pixels {
+    scaled(settings.grid_font_size, settings)
+}
+
+/// The height of a result grid row for text of `font_size`, whole pixels so
+/// rows do not land between them.
+pub fn grid_row_height(font_size: Pixels) -> Pixels {
+    px((font_size.as_f32() * GRID_ROW_PER_TEXT).round())
 }
 
 /// Put the scrollbar setting into effect.
@@ -693,5 +838,56 @@ mod tests {
             assert_eq!(written, format!("\"{}\"", appearance.key()));
             assert_eq!(Appearance::from_key(appearance.key()), appearance);
         }
+    }
+
+    #[test]
+    fn zoom_walks_the_steps_and_stops_at_either_end() {
+        assert_eq!(next_zoom(100, true), 110);
+        assert_eq!(next_zoom(100, false), 90);
+        assert_eq!(next_zoom(150, true), 150);
+        assert_eq!(next_zoom(50, false), 50);
+        // A hand-edited value between steps lands on the next one that way.
+        assert_eq!(next_zoom(105, true), 110);
+        assert_eq!(next_zoom(105, false), 100);
+        // And one past either end comes back in range rather than further.
+        assert_eq!(next_zoom(400, false), 150);
+        assert_eq!(next_zoom(10, true), 50);
+    }
+
+    #[test]
+    fn an_out_of_range_zoom_is_held_to_the_steps() {
+        let mut settings = Settings {
+            zoom: 1000,
+            ..Settings::default()
+        };
+        assert_eq!(settings.zoom_factor(), 1.5);
+        settings.zoom = 0;
+        assert_eq!(settings.zoom_factor(), 0.5);
+    }
+
+    #[test]
+    fn font_sizes_follow_the_zoom_and_stay_in_range() {
+        let settings = Settings {
+            zoom: 150,
+            grid_font_size: 12,
+            editor_font_size: 100,
+            ..Settings::default()
+        };
+        assert_eq!(scaled(settings.grid_font_size, &settings), px(18.));
+        assert_eq!(
+            scaled(settings.editor_font_size, &settings),
+            px(f32::from(MAX_FONT_SIZE) * 1.5)
+        );
+        // The default grid text keeps the kit's own `xsmall` row.
+        assert_eq!(grid_row_height(px(12.)), px(26.));
+        assert_eq!(grid_row_height(px(18.)), px(39.));
+    }
+
+    #[test]
+    fn an_older_settings_file_reads_back_at_actual_size() {
+        let settings: Settings = serde_json::from_str("{\"page_size\": 100}").unwrap();
+        assert_eq!(settings.zoom, DEFAULT_ZOOM);
+        assert_eq!(settings.editor_font_size, DEFAULT_EDITOR_FONT_SIZE);
+        assert_eq!(settings.grid_font_size, DEFAULT_GRID_FONT_SIZE);
     }
 }

@@ -26,6 +26,11 @@ impl DataGrid {
         self.table.read(cx).delegate().editing
     }
 
+    /// The grid's text size, zoom included.
+    pub(crate) fn text_size_for_test(&self, cx: &App) -> Pixels {
+        self.table.read(cx).delegate().text_size
+    }
+
     pub(crate) fn editable_for_test(&self, cx: &App) -> bool {
         self.table.read(cx).delegate().editable
     }

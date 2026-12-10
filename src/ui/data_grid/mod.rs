@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::table::{ColumnSort, DataTable, TableEvent, TableState};
-use gpui_kit::component::{ActiveTheme, Sizable, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseUpEvent, ScrollStrategy,
@@ -393,6 +393,7 @@ impl DataGrid {
                     widths: Vec::new(),
                     focused_row: None,
                     font,
+                    text_size: settings::grid_font_size(cx),
                     sorting,
                     sorted_by: None,
                     report_sort,
@@ -447,10 +448,24 @@ impl DataGrid {
         // already on screen.
         cx.observe_global::<Settings>(|this, cx| {
             let font = settings::grid_font(cx);
+            let text_size = settings::grid_font_size(cx);
             this.table.update(cx, |table, cx| {
                 if table.delegate().font != font {
                     table.delegate_mut().font = font;
                     cx.notify();
+                }
+                // A new size re-measures the columns, so values that fitted
+                // still fit; the rows follow the size as the grid is drawn.
+                if table.delegate().text_size != text_size {
+                    let delegate = table.delegate_mut();
+                    delegate.text_size = text_size;
+                    delegate.widths = measure_columns(&delegate.result, text_size);
+                    widen_for_marks(
+                        &mut delegate.widths,
+                        &delegate.result.columns,
+                        &delegate.column_info,
+                    );
+                    table.refresh(cx);
                 }
             });
             // The stripe setting is read while the grid renders, so a change
@@ -1257,6 +1272,11 @@ impl DataGrid {
     }
 
     /// Forget which rows were picked out.
+    /// Whether any row is picked with its checkbox (or the keys that pick).
+    pub fn has_picked_rows(&self, cx: &App) -> bool {
+        !self.table.read(cx).delegate().rows_selected.is_empty()
+    }
+
     pub fn clear_row_selection(&mut self, cx: &mut Context<Self>) {
         self.table.update(cx, |table, cx| {
             let delegate = table.delegate_mut();
@@ -1487,7 +1507,7 @@ impl DataGrid {
         self.table.update(cx, |table, cx| {
             let delegate = table.delegate_mut();
             delegate.generation = generation;
-            delegate.widths = measure_columns(&result);
+            delegate.widths = measure_columns(&result, delegate.text_size);
             widen_for_marks(&mut delegate.widths, &result.columns, &delegate.column_info);
             delegate.order = (0..result.rows.len()).collect();
             delegate.result = result;
@@ -1570,6 +1590,24 @@ fn staged_value(text: String, coerce: bool) -> Cell {
     }
 }
 
+/// The table size for grid text of `text_size`. The default size keeps the
+/// kit's own `xsmall`, whose row it was drawn at before the size was a
+/// setting; any other takes a row height of its own, which also widens the
+/// gap the table leaves for a header's sort control from 4px to 8px.
+fn table_size(settings: &Settings) -> Size {
+    let text_size = settings::grid_text_size(settings);
+    // Only at actual size: `xsmall` also sets the headers to `text_xs`,
+    // which zoom scales, so a zoomed grid that happens to land on 12px
+    // would draw its headers larger than its cells.
+    if settings.zoom == settings::DEFAULT_ZOOM
+        && settings.grid_font_size == settings::DEFAULT_GRID_FONT_SIZE
+    {
+        Size::XSmall
+    } else {
+        Size::Size(settings::grid_row_height(text_size))
+    }
+}
+
 impl Render for DataGrid {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.is_empty(cx) {
@@ -1589,6 +1627,8 @@ impl Render for DataGrid {
                 .child(div().text_sm().text_color(muted).child(message))
                 .into_any_element();
         }
+
+        let text_size = self.table.read(cx).delegate().text_size;
 
         // One menu for the whole grid, rather than one per cell: the row it is
         // about is the one the click landed on, noted by the row itself.
@@ -1616,12 +1656,41 @@ impl Render for DataGrid {
                     table.delegate_mut().sweeping = None;
                 });
             }))
+            // The rows follow the grid's text size, and the headers take the
+            // same size from here: the kit's named sizes fix the rows at pixel
+            // heights, which zoom does not scale.
+            .text_size(text_size)
             .child(
                 DataTable::new(&self.table)
-                    .xsmall()
+                    .with_size(table_size(Settings::global(cx)))
                     .stripe(Settings::global(cx).stripe_rows)
                     .bordered(false),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::px;
+
+    use super::*;
+
+    #[test]
+    fn only_the_default_size_at_actual_zoom_keeps_the_kits_xsmall_table() {
+        assert_eq!(table_size(&Settings::default()), Size::XSmall);
+        // 8px at 150% is 12px text too, but the kit's `xsmall` headers
+        // would be zoomed to 18px, so it takes a size of its own.
+        let zoomed = Settings {
+            zoom: 150,
+            grid_font_size: 8,
+            ..Settings::default()
+        };
+        assert_eq!(table_size(&zoomed), Size::Size(px(26.)));
+        let larger = Settings {
+            grid_font_size: 18,
+            ..Settings::default()
+        };
+        assert_eq!(table_size(&larger), Size::Size(px(39.)));
     }
 }
