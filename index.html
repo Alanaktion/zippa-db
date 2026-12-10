@@ -476,7 +476,7 @@
               </svg>
             </span>
             <span class="name">Zippa<em>DB</em></span>
-            <span class="ver">v0.1.2</span>
+            <span class="ver">v0.2.1</span>
           </a>
           <nav class="site" aria-label="Page">
             <a href="#engines">Engines</a>
@@ -720,6 +720,7 @@
               <li><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M20 6 9 17l-5-5" /></svg>Process list with KILL</li>
               <li><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M20 6 9 17l-5-5" /></svg>Server variables &amp; query digest</li>
               <li><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M20 6 9 17l-5-5" /></svg>SSH tunneling</li>
+              <li><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M20 6 9 17l-5-5" /></svg>Backups via pg_dump</li>
             </ul>
           </article>
 
@@ -733,6 +734,7 @@
               <li><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M20 6 9 17l-5-5" /></svg>Process list with KILL</li>
               <li><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M20 6 9 17l-5-5" /></svg>Server variables &amp; query digest</li>
               <li><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M20 6 9 17l-5-5" /></svg>SSH tunneling</li>
+              <li><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M20 6 9 17l-5-5" /></svg>Backups via mysqldump</li>
             </ul>
           </article>
 
@@ -745,6 +747,7 @@
             <ul>
               <li><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M20 6 9 17l-5-5" /></svg>VACUUM &amp; integrity checks</li>
               <li><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M20 6 9 17l-5-5" /></svg>WAL checkpoint</li>
+              <li><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M20 6 9 17l-5-5" /></svg>Edit files on an SSH host over SFTP</li>
             </ul>
           </article>
         </div>
@@ -784,8 +787,8 @@
           <div class="feat">
             <span class="idx">04</span>
             <div>
-              <h3>Query console</h3>
-              <p>Every statement you run is logged to a per-session console, so previous queries are always a scroll away.</p>
+              <h3>Console &amp; query history</h3>
+              <p>Every statement sent is logged to a per-session console, and what you run is kept in a searchable history per connection.</p>
             </div>
           </div>
           <div class="feat">
@@ -802,6 +805,34 @@
               <p>Polished themes for both modes out of the box, with custom theme files if you want your own palette.</p>
             </div>
           </div>
+          <div class="feat">
+            <span class="idx">07</span>
+            <div>
+              <h3>Edit query results</h3>
+              <p>Change a SELECT's rows in place when they trace back to one table, review the exact SQL, and undo before you apply.</p>
+            </div>
+          </div>
+          <div class="feat">
+            <span class="idx">08</span>
+            <div>
+              <h3>CSV import</h3>
+              <p>Map a CSV file onto an existing table or create one with inferred types, preview it, and check it in a rolled-back run first.</p>
+            </div>
+          </div>
+          <div class="feat">
+            <span class="idx">09</span>
+            <div>
+              <h3>Charts &amp; dashboards</h3>
+              <p>Chart any result as a line, bar, or area chart, and save dashboards of read-only SQL widgets that share variables.</p>
+            </div>
+          </div>
+          <div class="feat">
+            <span class="idx">10</span>
+            <div>
+              <h3>Agents panel</h3>
+              <p>An optional chat with the model provider you pick, limited per connection to what it may see and run, with writes you approve.</p>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -811,8 +842,8 @@
       <div class="wrap">
         <div class="sec-head">
           <h2>Get Zippa DB.</h2>
-          <p>Version 0.1.2 — free and open source under the MIT License, on all major platforms.</p>
-          <p>New in v0.1.2: visual ER diagrams, saved queries, query variables, and an implicit row limit for lone SELECTs. <a href="https://github.com/Alanaktion/zippa-db/releases/tag/v0.1.2">See the release notes</a>.</p>
+          <p>Version 0.2.1 — free and open source under the MIT License, on all major platforms.</p>
+          <p>New in v0.2.1: editable query results with undo, CSV import, charts and dashboards, per-connection query history, and an optional Agents panel. <a href="https://github.com/Alanaktion/zippa-db/releases/tag/v0.2.1">See the release notes</a>.</p>
         </div>
 
         <div class="dl-list">
@@ -825,7 +856,7 @@
               </div>
             </div>
             <div class="dl-btns">
-              <a class="btn btn-ghost" href="https://github.com/Alanaktion/zippa-db/releases/download/v0.1.2/Zippa.DB_0.1.2_aarch64.dmg"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></svg>.dmg (Apple Silicon)</a>
+              <a class="btn btn-ghost" href="https://github.com/Alanaktion/zippa-db/releases/download/v0.2.1/Zippa.DB_0.2.1_aarch64.dmg"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></svg>.dmg (Apple Silicon)</a>
             </div>
           </div>
 
@@ -838,8 +869,8 @@
               </div>
             </div>
             <div class="dl-btns">
-              <a class="btn btn-ghost" href="https://github.com/Alanaktion/zippa-db/releases/download/v0.1.2/zippa-db_0.1.2_x86_64.AppImage"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></svg>AppImage</a>
-              <a class="btn btn-ghost" href="https://github.com/Alanaktion/zippa-db/releases/download/v0.1.2/zippa-db_0.1.2_amd64.deb"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></svg>.deb</a>
+              <a class="btn btn-ghost" href="https://github.com/Alanaktion/zippa-db/releases/download/v0.2.1/zippa-db_0.2.1_x86_64.AppImage"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></svg>AppImage</a>
+              <a class="btn btn-ghost" href="https://github.com/Alanaktion/zippa-db/releases/download/v0.2.1/zippa-db_0.2.1_amd64.deb"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></svg>.deb</a>
             </div>
           </div>
 
@@ -852,7 +883,7 @@
               </div>
             </div>
             <div class="dl-btns">
-              <a class="btn btn-ghost" href="https://github.com/Alanaktion/zippa-db/releases/download/v0.1.2/zippa-db_0.1.2_x64-setup.exe"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></svg>.exe installer</a>
+              <a class="btn btn-ghost" href="https://github.com/Alanaktion/zippa-db/releases/download/v0.2.1/zippa-db_0.2.1_x64-setup.exe"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></svg>.exe installer</a>
             </div>
           </div>
         </div>
