@@ -618,7 +618,11 @@ impl CsvImportView {
                             .pl_6()
                             .gap_1()
                             .child(div().text_xs().text_color(cx.theme().warning).child(
-                                if self.on_error == OnError::Rollback {
+                                if self.on_error == OnError::Rollback
+                                    && self.connection.config.engine == Engine::MySql
+                                {
+                                    "Warning: every row now in the table is deleted. If the import is rolled back, they come back — as long as the table's storage engine can roll back (InnoDB). A table that cannot is refused before anything is deleted."
+                                } else if self.on_error == OnError::Rollback {
                                     "Warning: every row now in the table is deleted. If the import is rolled back, they come back."
                                 } else {
                                     "Warning: every row now in the table is deleted, and stays deleted even if the import stops partway. Choose \"Import nothing\" to make it all-or-nothing."
@@ -688,7 +692,14 @@ impl CsvImportView {
                                 Button::new("csv-save-rejected")
                                     .ghost()
                                     .xsmall()
-                                    .label("Save failed rows as CSV…")
+                                    .label(if summary.dropped_errors > 0 {
+                                        format!(
+                                            "Save the first {} failed rows as CSV…",
+                                            summary.errors.len()
+                                        )
+                                    } else {
+                                        "Save failed rows as CSV…".to_string()
+                                    })
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.save_rejected(window, cx)
                                     })),

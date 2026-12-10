@@ -272,11 +272,13 @@ pub fn is_timestamp(value: &str) -> Option<bool> {
     {
         return None;
     }
-    if value.parse::<jiff::civil::DateTime>().is_ok() {
-        return Some(false);
-    }
+    // The offset first: jiff's civil parser takes a numeric offset and
+    // throws it away, which would read `…+02:00` as a wall-clock time.
     if value.parse::<jiff::Timestamp>().is_ok() {
         return Some(true);
+    }
+    if value.parse::<jiff::civil::DateTime>().is_ok() {
+        return Some(false);
     }
     None
 }
@@ -301,6 +303,10 @@ mod tests {
             ValueKind::Timestamp
         );
         assert_eq!(kind(&["2024-01-02T03:04:05Z"]), ValueKind::TimestampTz);
+        assert_eq!(
+            kind(&["2024-01-02 03:04:05+02:00", "2024-03-31 01:30:00+01"]),
+            ValueKind::TimestampTz
+        );
         assert_eq!(kind(&["1", "x"]), ValueKind::Text);
         assert_eq!(kind(&["", " "]), ValueKind::Text);
     }

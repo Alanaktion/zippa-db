@@ -1165,6 +1165,14 @@ impl Connection {
 
     /// Check one connection out of the pool for a job that needs its session
     /// state to last — an import, or a script run.
+    /// The MySQL pool, for cleanup that has to outlive a cancelled run.
+    pub(crate) fn mysql_pool(&self) -> Option<sqlx::MySqlPool> {
+        match &self.pool {
+            Pool::MySql(pool) => Some(pool.clone()),
+            _ => None,
+        }
+    }
+
     pub(crate) async fn dedicated(&self) -> Result<Dedicated> {
         let dedicated = match &self.pool {
             Pool::Postgres(pool) => Dedicated::postgres(pool, self.money_scale).await,

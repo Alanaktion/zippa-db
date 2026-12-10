@@ -319,7 +319,9 @@ pub(crate) fn columns_sql(schema: &str, table: &str) -> String {
 }
 
 /// A table's columns as a CSV import needs them: name, type as declared,
-/// type without its width (what a value is cast to), nullable?, filled in by
+/// type without its width (what a value is cast to; for a domain, the type
+/// underneath it, since an explicit cast to a domain over `varchar(3)` cuts a
+/// value to fit where assigning it would refuse), nullable?, filled in by
 /// the server when left out?, computed (and so not writable)?, primary key?
 ///
 /// An identity column `GENERATED ALWAYS` refuses a value without `OVERRIDING
@@ -327,7 +329,12 @@ pub(crate) fn columns_sql(schema: &str, table: &str) -> String {
 pub(crate) fn import_columns_sql(schema: &str, table: &str) -> String {
     format!(
         "SELECT a.attname, format_type(a.atttypid, a.atttypmod), \
-         format_type(a.atttypid, NULL), NOT a.attnotnull, \
+         (WITH RECURSIVE under(oid, base) AS ( \
+            SELECT t.oid, t.typbasetype FROM pg_type t WHERE t.oid = a.atttypid \
+            UNION ALL \
+            SELECT t.oid, t.typbasetype FROM pg_type t JOIN under u ON t.oid = u.base \
+          ) SELECT format_type(oid, NULL) FROM under WHERE base = 0), \
+         NOT a.attnotnull, \
          (a.atthasdef OR a.attidentity <> ''), \
          (a.attgenerated <> '' OR a.attidentity = 'a'), \
          COALESCE(a.attnum = ANY(i.indkey), false) \

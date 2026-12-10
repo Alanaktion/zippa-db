@@ -466,6 +466,10 @@ impl CsvImportView {
         if self.on_conflict == OnConflict::Update {
             self.on_conflict = OnConflict::Fail;
         }
+        // Deleting a table's rows was confirmed for that table, not the
+        // next one picked.
+        self.empty_first = false;
+        self.empty_confirmed = false;
         cx.notify();
 
         let connection = self.connection.clone();
@@ -897,6 +901,8 @@ impl CsvImportView {
             Vec::new()
         };
         let delimiter = self.options.delimiter;
+        let listed = summary.errors.len() as u64;
+        let dropped = summary.dropped_errors;
         let stem = self
             .file_name
             .split('.')
@@ -934,6 +940,15 @@ impl CsvImportView {
                 .await;
             this.update(cx, |this, cx| {
                 let note = match written {
+                    // Only the listed rows carry their fields; past that
+                    // they were counted, so the file is not all of them.
+                    Ok(path) if dropped > 0 => format!(
+                        "Saved {} of the {} that failed to {} — the other {} are not in it, so fix the cause and import the original file again rather than this one alone",
+                        table::rows(listed),
+                        table::rows(listed + dropped),
+                        path.display(),
+                        table::rows(dropped),
+                    ),
                     Ok(path) => format!("Saved the rejected rows to {}", path.display()),
                     Err(error) => format!("Error: {}", crate::db::health::describe(&error)),
                 };

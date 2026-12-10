@@ -118,6 +118,17 @@ impl ValueOptions {
                 EmptyFields::NullExceptText => None,
             };
         }
+        // MySQL takes no `Z` in a `DATETIME`, and no offset at all before
+        // 8.0.19 or on MariaDB: the moment goes in as UTC, the zone sqlx
+        // sets on every MySQL session, which is what a server that reads
+        // the offset would store too.
+        if engine == Engine::MySql
+            && matches!(column.kind, ValueKind::Timestamp | ValueKind::TimestampTz)
+            && infer::is_timestamp(field) == Some(true)
+            && let Ok(moment) = field.parse::<jiff::Timestamp>()
+        {
+            return Some(moment.strftime("%Y-%m-%d %H:%M:%S%.f").to_string());
+        }
         if column.kind == ValueKind::Boolean
             && let Some(value) = infer::boolean(field)
         {
@@ -130,6 +141,47 @@ impl ValueOptions {
             return Some(text.to_string());
         }
         Some(field.to_string())
+    }
+}
+
+/// Why `value` cannot go into a new MySQL `DECIMAL` column without being
+/// rounded, if it cannot. MySQL rounds a value with more digits after the
+/// point than the column keeps and raises only a note, even in strict mode;
+/// a new table's scale comes from a sample of the file, so a later value
+/// that does not fit is refused rather than quietly changed.
+fn rounded_away(value: Option<&str>, column: &TargetColumn, engine: Engine) -> Option<String> {
+    if engine != Engine::MySql || column.kind != ValueKind::Decimal {
+        return None;
+    }
+    let value = value?;
+    let fraction = value
+        .trim()
+        .split_once('.')
+        .map_or(0, |(_, fraction)| fraction.len());
+    let scale = decimal_scale(&column.type_name)?;
+    (fraction > scale).then(|| {
+        format!(
+            "{value} has {fraction} digit{} after the point, and column {} ({}) keeps {scale}, \
+             so MySQL would round it; widen the column's type",
+            if fraction == 1 { "" } else { "s" },
+            column.name,
+            column.type_name
+        )
+    })
+}
+
+/// How many digits after the point a MySQL `DECIMAL(p,s)` keeps: `s`, or
+/// none for `DECIMAL(p)` and a bare `DECIMAL`.
+fn decimal_scale(type_name: &str) -> Option<usize> {
+    let lower = type_name.trim().to_ascii_lowercase();
+    let (head, rest) = lower.split_once('(').unwrap_or((lower.as_str(), ""));
+    if !matches!(head.trim(), "decimal" | "numeric" | "dec" | "fixed") {
+        return None;
+    }
+    let inside = rest.split_once(')').map_or("", |(inside, _)| inside);
+    match inside.split_once(',') {
+        Some((_, scale)) => scale.trim().parse().ok(),
+        None => Some(0),
     }
 }
 
@@ -201,7 +253,15 @@ impl TableImport {
         for (column, source) in self.written() {
             match source {
                 Source::Field(index) => match fields.get(*index) {
-                    Some(field) => cells.push(self.values.convert(field, column, engine)),
+                    Some(field) => {
+                        let cell = self.values.convert(field, column, engine);
+                        if self.table.create
+                            && let Some(message) = rounded_away(cell.as_deref(), column, engine)
+                        {
+                            return Err(message);
+                        }
+                        cells.push(cell);
+                    }
                     None => {
                         return Err(format!(
                             "the row has {} field{}, but column {} reads field {}",
@@ -238,6 +298,15 @@ impl TableImport {
             Engine::Sqlite => 32_766,
         };
         (limit / self.bound_per_row().max(1)).clamp(1, 500)
+    }
+
+    /// The most field bytes one MySQL `INSERT` carries, well under the
+    /// smallest `max_allowed_packet` a server is likely to have (1 MiB on an
+    /// old MariaDB, 4 MiB on MySQL 5.7): a statement past it makes the
+    /// server drop the connection rather than fail the statement, so the
+    /// row-at-a-time retry would never get to run.
+    pub fn batch_bytes(&self, engine: Engine) -> Option<usize> {
+        (engine == Engine::MySql).then_some(768 * 1024)
     }
 
     /// The `CREATE TABLE` for a new table.
@@ -364,15 +433,12 @@ impl TableImport {
         }
     }
 
-    /// The statement that empties the table first. MySQL's `TRUNCATE`
-    /// commits on its own, and SQLite has none, so both delete instead.
+    /// The statement that empties the table first: a `DELETE` on every
+    /// engine. MySQL's `TRUNCATE` commits on its own, SQLite has none, and
+    /// Postgres refuses one on a table another table's foreign key names
+    /// (even an empty one) and asks for a privilege of its own.
     pub fn empty_sql(&self, engine: Engine) -> String {
-        match engine {
-            Engine::Postgres => format!("TRUNCATE TABLE {}", self.table.qualified(engine)),
-            Engine::MySql | Engine::Sqlite => {
-                format!("DELETE FROM {}", self.table.qualified(engine))
-            }
-        }
+        format!("DELETE FROM {}", self.table.qualified(engine))
     }
 
     /// Everything that stops the import from starting, in words, each with
@@ -775,6 +841,55 @@ mod tests {
     }
 
     #[test]
+    fn a_mysql_timestamp_with_an_offset_goes_in_as_utc() {
+        let options = ValueOptions::default();
+        let when = column("at", "DATETIME");
+        assert_eq!(
+            options.convert("2024-01-02T03:04:05Z", &when, Engine::MySql),
+            Some("2024-01-02 03:04:05".into())
+        );
+        assert_eq!(
+            options.convert("2024-01-02 03:04:05.25+02:00", &when, Engine::MySql),
+            Some("2024-01-02 01:04:05.25".into())
+        );
+        // Without an offset it is a wall-clock time, left as written; and
+        // Postgres reads the offset itself.
+        assert_eq!(
+            options.convert("2024-01-02 03:04:05", &when, Engine::MySql),
+            Some("2024-01-02 03:04:05".into())
+        );
+        let stamp = column("at", "timestamptz");
+        assert_eq!(
+            options.convert("2024-01-02T03:04:05Z", &stamp, Engine::Postgres),
+            Some("2024-01-02T03:04:05Z".into())
+        );
+    }
+
+    #[test]
+    fn a_new_mysql_decimal_refuses_a_value_it_would_round() {
+        let mut plan = import(vec![(column("price", "DECIMAL(10,2)"), Source::Field(0))]);
+        plan.table.create = true;
+        let row = |value: &str| plan.row(&[value.to_string()], Engine::MySql);
+        assert_eq!(row("19.99"), Ok(vec![Some("19.99".into())]));
+        assert_eq!(row("7"), Ok(vec![Some("7".into())]));
+        let refused = row("0.125").expect_err("rounded");
+        assert!(refused.contains("keeps 2"), "{refused}");
+        // Postgres keeps every digit of a numeric, so it never refuses.
+        assert!(plan.row(&["0.125".into()], Engine::Postgres).is_ok());
+        assert_eq!(decimal_scale("decimal(12)"), Some(0));
+        assert_eq!(decimal_scale("DECIMAL"), Some(0));
+        assert_eq!(decimal_scale("double"), None);
+    }
+
+    #[test]
+    fn emptying_first_deletes_on_every_engine() {
+        let plan = import(vec![(column("id", "integer"), Source::Field(0))]);
+        for engine in [Engine::Postgres, Engine::MySql, Engine::Sqlite] {
+            assert!(plan.empty_sql(engine).starts_with("DELETE FROM "));
+        }
+    }
+
+    #[test]
     fn batches_stay_under_the_bind_limit() {
         let columns = (0..100)
             .map(|n| (column(&format!("c{n}"), "text"), Source::Field(n)))
@@ -782,5 +897,8 @@ mod tests {
         let plan = import(columns);
         assert_eq!(plan.rows_per_batch(Engine::Sqlite), 327);
         assert_eq!(plan.rows_per_batch(Engine::Postgres), 500);
+        // MySQL also caps a statement's bytes; the others need not.
+        assert!(plan.batch_bytes(Engine::MySql).is_some());
+        assert_eq!(plan.batch_bytes(Engine::Postgres), None);
     }
 }

@@ -65,6 +65,19 @@ impl CsvImportView {
         cx.notify();
     }
 
+    /// Pick table `index` in the target picker, as choosing it there does.
+    pub(crate) fn pick_table_for_test(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.table.update(cx, |select, cx| {
+            select.set_selected_index(Some(gpui_kit::component::IndexPath::new(index)), window, cx)
+        });
+        self.load_columns(window, cx);
+    }
+
     /// Pick entry `index` of a column's source picker: 0 leaves it out, 1
     /// is a fixed value, 2 onwards the file's fields.
     pub(crate) fn set_source_for_test(

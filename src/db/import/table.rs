@@ -228,7 +228,7 @@ impl Connection {
     ) -> Result<TableSummary> {
         self.refuse_read_only("the file was not imported")?;
         let session = self.dedicated().await?;
-        run(session, &import, check, progress).await
+        run(session, &import, check, progress, self.mysql_pool()).await
     }
 }
 
@@ -253,6 +253,7 @@ pub(crate) async fn run(
     import: &TableImport,
     check: Option<usize>,
     sender: UnboundedSender<TableProgress>,
+    cleanup: Option<sqlx::MySqlPool>,
 ) -> Result<TableSummary> {
     let started = Instant::now();
     let engine = session.engine();
@@ -296,6 +297,15 @@ pub(crate) async fn run(
                      it cannot be checked without writing to it"
                 );
             }
+            if policy == OnError::Rollback && import.empty_first {
+                // Without a rollback the delete would be for good, which
+                // "Import nothing" promised it would not be.
+                bail!(
+                    "the table uses the {storage} storage engine, which cannot roll back, so \
+                     its rows cannot be deleted first by an import that may be undone — \
+                     the table was left as it was"
+                );
+            }
             if policy == OnError::Rollback {
                 policy = OnError::Stop;
                 summary.notes.push(format!(
@@ -310,8 +320,10 @@ pub(crate) async fn run(
     let whole = check.is_some() || policy == OnError::Rollback;
     // MySQL commits a `CREATE TABLE` on the spot, so a new table is made
     // before the transaction opens — a temporary one for a check, which
-    // goes with the connection — and dropped again if the run rolls back.
-    let mut dropped_on_rollback = false;
+    // goes with the connection. An all-or-nothing run drops it again on
+    // every way out but success: a rollback, a failure, or (through
+    // `orphan`) the run being cancelled.
+    let mut orphan = DropOnCancel::default();
     if import.table.create {
         let create = import.create_sql(engine);
         match engine {
@@ -321,13 +333,77 @@ pub(crate) async fn run(
             }
             Engine::MySql => {
                 session.execute(&create).await?;
-                dropped_on_rollback = true;
+                if whole {
+                    orphan = DropOnCancel::arm(
+                        cleanup,
+                        format!("DROP TABLE {}", import.table.qualified(engine)),
+                    );
+                }
             }
             _ if whole => {}
             _ => session.execute(&create).await?,
         }
     }
 
+    let written = write_file(
+        &mut session,
+        import,
+        check,
+        policy,
+        whole,
+        opened.records,
+        &mut summary,
+        &mut report,
+    )
+    .await;
+    if let Err(error) = written {
+        if whole {
+            session.execute("ROLLBACK").await.ok();
+        }
+        if let Some(drop) = orphan.disarm() {
+            session.execute(&drop).await.ok();
+        }
+        return Err(error);
+    }
+    if summary.rolled_back
+        && let Some(drop) = orphan.disarm()
+    {
+        session.execute(&drop).await.ok();
+    }
+    orphan.disarm();
+    if check.is_some() && import.table.create && engine == Engine::MySql {
+        session
+            .execute(&format!(
+                "DROP TEMPORARY TABLE {}",
+                import.table.qualified(engine)
+            ))
+            .await
+            .ok();
+    }
+
+    summary.elapsed = started.elapsed();
+    report.emit(&summary, 0);
+    Ok(summary)
+}
+
+/// Everything after the table exists: the transaction(s), the emptying, and
+/// every row of the file. On an error, a `whole` run's transaction is left
+/// open for the caller to roll back.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one run's state, passed down once"
+)]
+async fn write_file(
+    session: &mut Dedicated,
+    import: &TableImport,
+    check: Option<usize>,
+    policy: OnError,
+    whole: bool,
+    mut records: delimited::Records,
+    summary: &mut TableSummary,
+    report: &mut Reporter,
+) -> Result<()> {
+    let engine = session.engine();
     if whole {
         session.execute("BEGIN").await?;
         if import.table.create && engine != Engine::MySql {
@@ -347,12 +423,13 @@ pub(crate) async fn run(
     let batch_size = import.rows_per_batch(engine);
     let (batch_sender, mut batches) = tokio::sync::mpsc::channel::<Result<Vec<Item>>>(READ_AHEAD);
     let reader_import = import.clone();
-    let mut records = opened.records;
     // Detached: it ends with the file, or as soon as the runner stops
     // listening — a stop, a failure, or the run being cancelled.
     tokio::task::spawn_blocking(move || {
         let mut skip_header = reader_import.csv.has_header;
+        let byte_budget = reader_import.batch_bytes(engine);
         let mut batch = Vec::with_capacity(batch_size);
+        let mut batch_bytes = 0usize;
         let mut read = 0usize;
         for record in records.by_ref() {
             let record = match record {
@@ -373,6 +450,7 @@ pub(crate) async fn run(
                 break;
             }
             read += 1;
+            batch_bytes += record.fields.iter().map(String::len).sum::<usize>();
             batch.push(match reader_import.row(&record.fields, engine) {
                 Ok(cells) => Item::Row {
                     line: record.line,
@@ -385,7 +463,12 @@ pub(crate) async fn run(
                     message,
                 },
             });
-            if batch.len() == batch_size
+            let full = batch.len() == batch_size
+                || byte_budget.is_some_and(|budget| batch_bytes >= budget);
+            if full {
+                batch_bytes = 0;
+            }
+            if full
                 && batch_sender
                     .blocking_send(Ok(std::mem::replace(
                         &mut batch,
@@ -411,12 +494,7 @@ pub(crate) async fn run(
         };
         let batch = match batch {
             Ok(batch) => batch,
-            Err(error) => {
-                if whole {
-                    session.execute("ROLLBACK").await.ok();
-                }
-                return Err(error);
-            }
+            Err(error) => return Err(error),
         };
         if !whole {
             session.execute("BEGIN").await?;
@@ -442,13 +520,13 @@ pub(crate) async fn run(
                     message,
                 } => {
                     stop = flush(
-                        &mut session,
+                        session,
                         import,
                         &full_insert,
                         &one_insert,
                         &mut pending,
                         policy,
-                        &mut summary,
+                        summary,
                     )
                     .await?;
                     if stop {
@@ -456,7 +534,7 @@ pub(crate) async fn run(
                     }
                     summary.rows_read += 1;
                     last_line = line;
-                    record_error(&mut summary, line, fields, message);
+                    record_error(summary, line, fields, message);
                     if policy != OnError::Continue {
                         stop = true;
                         break;
@@ -466,17 +544,17 @@ pub(crate) async fn run(
         }
         if !stop {
             stop = flush(
-                &mut session,
+                session,
                 import,
                 &full_insert,
                 &one_insert,
                 &mut pending,
                 policy,
-                &mut summary,
+                summary,
             )
             .await?;
         }
-        report.tick(&summary, last_line);
+        report.tick(summary, last_line);
 
         if !whole {
             // Under Stop, the rows before the bad one are kept.
@@ -494,30 +572,12 @@ pub(crate) async fn run(
                 summary.rolled_back = true;
                 summary.rows_written = 0;
                 summary.rows_skipped = 0;
-                if dropped_on_rollback {
-                    session
-                        .execute(&format!("DROP TABLE {}", import.table.qualified(engine)))
-                        .await
-                        .ok();
-                }
             }
         } else {
             session.execute("COMMIT").await?;
         }
     }
-    if check.is_some() && import.table.create && engine == Engine::MySql {
-        session
-            .execute(&format!(
-                "DROP TEMPORARY TABLE {}",
-                import.table.qualified(engine)
-            ))
-            .await
-            .ok();
-    }
-
-    summary.elapsed = started.elapsed();
-    report.emit(&summary, 0);
-    Ok(summary)
+    Ok(())
 }
 
 /// Write the rows gathered so far, if there are any. Answers whether the run
@@ -631,6 +691,40 @@ fn record_error(summary: &mut TableSummary, line: u64, fields: Vec<String>, mess
         });
     } else {
         summary.dropped_errors += 1;
+    }
+}
+
+/// A MySQL table the run made and must not leave behind if it is
+/// cancelled: dropping this while armed drops the table over the pool.
+/// The run's own connection closes as the cancelled run is dropped, which
+/// rolls back its rows; the `DROP` waits for that on the table's lock.
+#[derive(Default)]
+struct DropOnCancel(Option<(sqlx::MySqlPool, String)>);
+
+impl DropOnCancel {
+    fn arm(pool: Option<sqlx::MySqlPool>, sql: String) -> Self {
+        Self(pool.map(|pool| (pool, sql)))
+    }
+
+    /// Stand down, answering the `DROP` for the run to send itself.
+    fn disarm(&mut self) -> Option<String> {
+        self.0.take().map(|(_, sql)| sql)
+    }
+}
+
+impl Drop for DropOnCancel {
+    fn drop(&mut self) {
+        if let Some((pool, sql)) = self.0.take()
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            runtime.spawn(async move {
+                // The table name was quoted by `qualified`.
+                sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+                    .execute(&pool)
+                    .await
+                    .ok();
+            });
+        }
     }
 }
 

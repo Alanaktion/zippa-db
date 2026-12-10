@@ -2336,6 +2336,178 @@ async fn live_mysql_a_csv_import_into_a_new_table_leaves_nothing_on_rollback() {
     connection.close().await;
 }
 
+/// A domain over a sized type is cast to the type underneath, so a value
+/// too long for it is refused, not cut to fit. Against `compose.yaml`'s
+/// `postgres` service.
+#[tokio::test]
+#[ignore = "needs a live Postgres server; see the doc comment"]
+async fn live_postgres_a_csv_import_into_a_domain_refuses_a_long_value() {
+    use crate::db::OnError;
+    use crate::db::import::delimited::CsvOptions;
+    use crate::db::import::mapping::{
+        OnConflict, TableImport, TargetTable, ValueOptions, auto_map,
+    };
+
+    let connection = live_postgres("ZIPPA_TEST_POSTGRES_URL", "app").await;
+    for sql in [
+        "DROP TABLE IF EXISTS zippa_csv_domain",
+        "DROP DOMAIN IF EXISTS zippa_country",
+        "CREATE DOMAIN zippa_country AS varchar(2)",
+        "CREATE TABLE zippa_csv_domain (id int PRIMARY KEY, country zippa_country)",
+    ] {
+        connection.execute(sql, vec![]).await.expect(sql);
+    }
+    let columns = connection
+        .import_columns(&table("zippa_csv_domain"))
+        .await
+        .expect("could not read the columns");
+    assert_eq!(columns[1].cast_type, "character varying");
+
+    let path = env::temp_dir().join(format!("zippa-csv-{}.csv", Uuid::new_v4()));
+    std::fs::write(&path, "id,country\n1,US\n2,USA\n").expect("could not write the file");
+    let headers = ["id", "country"].map(str::to_string);
+    let sources = auto_map(&columns, &headers, true);
+    let import = TableImport {
+        path: path.clone(),
+        csv: CsvOptions::default(),
+        values: ValueOptions::default(),
+        table: TargetTable {
+            schema: None,
+            name: "zippa_csv_domain".into(),
+            create: false,
+        },
+        columns: columns.into_iter().zip(sources).collect(),
+        on_error: OnError::Continue,
+        on_conflict: OnConflict::Fail,
+        empty_first: false,
+    };
+    let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let summary = connection.import_table(import, None, sender).await;
+    std::fs::remove_file(&path).ok();
+    let summary = summary.expect("the import should run");
+    assert_eq!(summary.rows_written, 1, "{summary:?}");
+    assert_eq!(summary.errors.len(), 1);
+    assert_eq!(summary.errors[0].line, 3);
+
+    for sql in ["DROP TABLE zippa_csv_domain", "DROP DOMAIN zippa_country"] {
+        connection.execute(sql, vec![]).await.ok();
+    }
+    connection.close().await;
+}
+
+/// A MyISAM table cannot roll back, so an all-or-nothing import that would
+/// empty it first is refused before anything is deleted; and a new table's
+/// `DECIMAL` refuses a value it would round, while a `Z` timestamp goes in
+/// as UTC. Against `compose.yaml`'s `mysql` service.
+#[tokio::test]
+#[ignore = "needs a live MySQL server; see the doc comment"]
+async fn live_mysql_a_csv_import_keeps_what_it_cannot_undo_or_store() {
+    use crate::db::OnError;
+    use crate::db::import::delimited::CsvOptions;
+    use crate::db::import::mapping::{
+        OnConflict, Source, TableImport, TargetColumn, TargetTable, ValueOptions, auto_map,
+    };
+
+    let (connection, pool) = live_mysql().await;
+    for sql in [
+        "DROP TABLE IF EXISTS zippa_csv_myisam",
+        "DROP TABLE IF EXISTS zippa_csv_typed",
+        "CREATE TABLE zippa_csv_myisam (id INT PRIMARY KEY) ENGINE=MyISAM",
+        "INSERT INTO zippa_csv_myisam VALUES (1), (2)",
+    ] {
+        pool.execute(sql).await.expect(sql);
+    }
+    let count = async |connection: &Connection, sql: &str| {
+        connection
+            .run_query(sql)
+            .await
+            .expect("the read failed")
+            .rows[0][0]
+            .clone()
+    };
+
+    let path = env::temp_dir().join(format!("zippa-csv-{}.csv", Uuid::new_v4()));
+    std::fs::write(&path, "id\n3\nx\n").expect("could not write the file");
+    let columns = connection
+        .import_columns(&table("zippa_csv_myisam"))
+        .await
+        .expect("could not read the columns");
+    let sources = auto_map(&columns, &["id".to_string()], true);
+    let import = TableImport {
+        path: path.clone(),
+        csv: CsvOptions::default(),
+        values: ValueOptions::default(),
+        table: TargetTable {
+            schema: None,
+            name: "zippa_csv_myisam".into(),
+            create: false,
+        },
+        columns: columns.into_iter().zip(sources).collect(),
+        on_error: OnError::Rollback,
+        on_conflict: OnConflict::Fail,
+        empty_first: true,
+    };
+    let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let refused = connection
+        .import_table(import, None, sender)
+        .await
+        .expect_err("emptying a MyISAM table first cannot be undone");
+    assert!(format!("{refused:#}").contains("MyISAM"), "{refused:#}");
+    assert_eq!(
+        count(&connection, "SELECT count(*) FROM zippa_csv_myisam")
+            .await
+            .as_deref(),
+        Some("2"),
+        "nothing was deleted"
+    );
+
+    std::fs::write(
+        &path,
+        "price,at\n19.99,2024-01-02T03:04:05Z\n0.125,2024-01-02 05:04:05+02:00\n",
+    )
+    .expect("could not write the file");
+    let import = TableImport {
+        path: path.clone(),
+        csv: CsvOptions::default(),
+        values: ValueOptions::default(),
+        table: TargetTable {
+            schema: None,
+            name: "zippa_csv_typed".into(),
+            create: true,
+        },
+        columns: vec![
+            (
+                TargetColumn::new_column("price", "DECIMAL(10,2)", false),
+                Source::Field(0),
+            ),
+            (
+                TargetColumn::new_column("at", "DATETIME", false),
+                Source::Field(1),
+            ),
+        ],
+        on_error: OnError::Continue,
+        on_conflict: OnConflict::Fail,
+        empty_first: false,
+    };
+    let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let summary = connection.import_table(import, None, sender).await;
+    std::fs::remove_file(&path).ok();
+    let summary = summary.expect("the import should run");
+    assert_eq!(summary.rows_written, 1, "{summary:?}");
+    assert_eq!(summary.errors.len(), 1, "0.125 would be rounded");
+    assert_eq!(
+        count(&connection, "SELECT CAST(at AS CHAR) FROM zippa_csv_typed")
+            .await
+            .as_deref(),
+        Some("2024-01-02 03:04:05")
+    );
+
+    for sql in ["DROP TABLE zippa_csv_myisam", "DROP TABLE zippa_csv_typed"] {
+        pool.execute(sql).await.ok();
+    }
+    connection.close().await;
+}
+
 /// A Postgres result is traced back to its tables by oid and written back
 /// through the tab's pinned connection. Against `compose.yaml`'s `postgres`
 /// service.

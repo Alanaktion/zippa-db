@@ -203,6 +203,28 @@ fn leaving_out_a_required_column_or_emptying_unconfirmed_blocks(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
+fn picking_a_table_asks_again_before_emptying_it(cx: &mut TestAppContext) {
+    let dir = ScratchDir::new();
+    let path = dir.file("items.csv", "id,name\n3,gamma\n");
+    let (database, handle, session) = workspace_session(cx);
+
+    let view = open_csv(cx, &handle, &session, path, Some(items()));
+    view.update(cx, |view, cx| view.set_empty_first_for_test(true, true, cx));
+    // A delete confirmed for one table is not one for the next picked.
+    cx.update_window(handle.window.into(), |_, window, cx| {
+        view.update(cx, |view, cx| view.pick_table_for_test(0, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    view.read_with(cx, |view, cx| {
+        let plan = view.plan_for_test(cx).expect("a plan");
+        assert!(!plan.empty_first, "picking a table clears the delete");
+    });
+    start(cx, &view, false);
+    assert_eq!(count(&database, "items"), 3, "nothing was deleted");
+}
+
+#[gpui_kit::test]
 fn a_read_only_connection_blocks_the_csv_import(cx: &mut TestAppContext) {
     let dir = ScratchDir::new();
     let path = dir.file("items.csv", "id,name\n3,gamma\n");
