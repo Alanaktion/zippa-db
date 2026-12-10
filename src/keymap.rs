@@ -33,7 +33,7 @@ use crate::ui::settings_window::{CloseSettings, OpenSettings};
 use crate::ui::shortcuts_dialog::ShowShortcuts;
 use crate::ui::table_view::{
     ApplyEdits, CancelEdit, DeleteRows, DiscardEdits, EditCell, FirstPage, InsertRow, LastPage,
-    NextPage, PreviousPage, RestoreRows, SetNull, ToggleRowPanel,
+    NextPage, PreviewEdits, PreviousPage, RestoreRows, SetNull, ToggleRowPanel,
 };
 use crate::ui::user_management::CloseUserDialog;
 use crate::ui::value_dialog::{CloseValue, SaveValue};
@@ -391,6 +391,8 @@ pub fn bind(cx: &mut App) {
         // Not `secondary-z`: everywhere else that is undo, and throwing away
         // every staged edit is the opposite of undoing the last one.
         key(cx, "secondary-alt-z", DiscardEdits, Some("TableView")),
+        // Show (or hide) the statements Apply would run.
+        key(cx, "secondary-alt-p", PreviewEdits, Some("TableView")),
         key(cx, "secondary-\\", ToggleRowPanel, Some("TableView")),
         // Paging, the browser's back/forward keys; with Alt, all the way.
         // A text box binds the bare keys to outdent/indent, and is the more

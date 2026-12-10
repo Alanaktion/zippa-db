@@ -15,15 +15,13 @@ use crate::db::result_label::grouped;
 
 use super::count::RowCount;
 use super::{
-    ApplyEdits, DiscardEdits, FirstPage, InsertRow, LastPage, NextPage, Pending, PreviousPage,
-    TableView, change_summary,
+    ApplyEdits, DiscardEdits, FirstPage, InsertRow, LastPage, NextPage, Pending, PreviewEdits,
+    PreviousPage, TableView, change_summary,
 };
 
 impl TableView {
-    /// The changes waiting for an answer, above the footer.
-    ///
-    /// The statements themselves are not shown: the rows on screen already
-    /// say what will happen to them, in the colours they are drawn in.
+    /// The changes waiting for an answer, above the footer. The statements
+    /// themselves are one click away (`Show SQL`), in the preview above.
     pub(super) fn render_confirm(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let question = self
             .confirming
@@ -47,6 +45,7 @@ impl TableView {
             .child(
                 h_flex()
                     .gap_2()
+                    .when(!self.show_sql, |this| this.child(self.sql_button(cx)))
                     .child(
                         Button::new("cancel-write")
                             .ghost()
@@ -334,6 +333,7 @@ impl TableView {
                                         this.on_discard_edits(&DiscardEdits, window, cx)
                                     })),
                             )
+                            .when(!self.show_sql, |this| this.child(self.sql_button(cx)))
                             .child(
                                 Button::new("apply-edits")
                                     .primary()
@@ -350,6 +350,23 @@ impl TableView {
                         },
                     ),
             )
+    }
+}
+
+impl TableView {
+    /// Opens the preview of the statements Apply would run.
+    fn sql_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        Button::new("preview-sql")
+            .ghost()
+            .xsmall()
+            .label("Show SQL")
+            .tooltip_with_action(
+                "Show the statements Apply would run",
+                &PreviewEdits,
+                Some("TableView"),
+            )
+            .disabled(self.committing)
+            .on_click(cx.listener(|this, _, _window, cx| this.toggle_sql_preview(cx)))
     }
 }
 

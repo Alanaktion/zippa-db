@@ -683,3 +683,98 @@ fn duplicating_a_row_stages_a_new_row_without_its_key(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(runtime::block_on(sheet_of(&database)).len(), 3);
 }
+
+#[gpui_kit::test]
+fn the_sql_preview_shows_the_staged_statements_without_running_them(cx: &mut TestAppContext) {
+    let (database, handle, view) = table_view_with_safety(cx, SafetyMode::Staged);
+    cx.run_until_parked();
+
+    stage_cell(cx, &view, 0, 1, "it's new");
+    focus_grid(cx, &view);
+    cx.run_until_parked();
+    click_in_session(cx, handle, "preview-sql");
+    cx.run_until_parked();
+
+    let preview = view
+        .read_with(cx, |view, _| view.sql_preview_for_test())
+        .expect("the preview should be open");
+    assert!(
+        preview.starts_with("update items set name = ? where id = ?;"),
+        "the preview should show the statement as it is sent: {preview}"
+    );
+    assert!(
+        preview.contains("-- values: 'it''s new', '1'"),
+        "the preview should list the bound values in order: {preview}"
+    );
+    assert_eq!(
+        runtime::block_on(name_of(&database, 1)),
+        Some("alpha".to_string()),
+        "showing the SQL must not write"
+    );
+
+    // Marking a row for deletion shows up in the open preview, after the
+    // update, which is the order Apply runs them in.
+    pick_row(cx, handle, 1);
+    let grid = view.read_with(cx, |view, _| view.grid_for_test());
+    grid.update(cx, |grid, cx| grid.delete_selected(cx));
+    cx.run_until_parked();
+    let preview = view
+        .read_with(cx, |view, _| view.sql_preview_for_test())
+        .expect("the preview should still be open");
+    let update = preview.find("update").expect("the update should be shown");
+    let delete = preview
+        .find("delete from items where id = ?;")
+        .unwrap_or_else(|| panic!("the delete should be shown: {preview}"));
+    assert!(
+        update < delete,
+        "statements should be in run order: {preview}"
+    );
+
+    // Once nothing is staged, the preview closes on its own.
+    view.update(cx, |view, cx| view.discard_for_test(cx));
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |view, _| view.sql_preview_for_test()),
+        None
+    );
+}
+
+#[gpui_kit::test]
+fn a_confirming_connection_still_asks_after_the_preview(cx: &mut TestAppContext) {
+    let (database, handle, view) = table_view_with_safety(cx, SafetyMode::ConfirmWrites);
+    cx.run_until_parked();
+
+    stage_cell(cx, &view, 0, 1, "previewed");
+    focus_grid(cx, &view);
+    press(cx, handle, "secondary-alt-p");
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |view, _| view.sql_preview_for_test())
+            .is_some_and(|preview| preview.contains("'previewed'")),
+        "the shortcut should open the preview"
+    );
+
+    // Applying from here still goes through the question.
+    view.update(cx, |view, cx| view.commit(cx));
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |view, _| view.confirming_for_test()),
+        Some("1 edited row".to_string())
+    );
+    assert_eq!(
+        runtime::block_on(name_of(&database, 1)),
+        Some("alpha".to_string()),
+        "nothing should have been sent before the answer"
+    );
+    click_in_session(cx, handle, "confirm-write");
+    cx.run_until_parked();
+    assert_eq!(
+        runtime::block_on(name_of(&database, 1)),
+        Some("previewed".to_string())
+    );
+    assert_eq!(
+        view.read_with(cx, |view, _| view.sql_preview_for_test()),
+        None,
+        "with nothing left to write the preview closes"
+    );
+}

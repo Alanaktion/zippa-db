@@ -9,7 +9,9 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::input::{InputEvent, InputState, NumberInputEvent, StepAction};
+use gpui_kit::component::input::{
+    InputEvent, InputState, NumberInputEvent, StepAction, TextareaState,
+};
 use gpui_kit::component::table::ColumnSort;
 use gpui_kit::component::{ResizableState, h_resizable, resizable_panel, v_flex};
 use gpui_kit::prelude::*;
@@ -37,6 +39,7 @@ mod export;
 mod footer;
 mod row_panel;
 mod sql;
+mod sql_preview;
 #[cfg(test)]
 mod test_support;
 mod toolbar;
@@ -50,6 +53,7 @@ actions!(
     [
         ApplyEdits,
         DiscardEdits,
+        PreviewEdits,
         EditCell,
         SetNull,
         CancelEdit,
@@ -244,6 +248,13 @@ pub struct TableView {
     pending: Option<Pending>,
     /// A write waiting on an answer about whether to run at all.
     confirming: Option<Confirming>,
+    /// Whether the statements Apply would run are shown above the footer.
+    show_sql: bool,
+    /// The read-only box they are shown in.
+    sql_preview: Entity<TextareaState>,
+    /// The text last put in `sql_preview`, so it is only reset on a change
+    /// (resetting it would move the caret and scroll back to the top).
+    sql_preview_shown: String,
     /// A column to select once a page lands, set by a schema search that opened
     /// this table and cleared once the grid has it.
     reveal: Option<String>,
@@ -372,6 +383,9 @@ impl TableView {
             export_read: 0,
             pending: None,
             confirming: None,
+            show_sql: false,
+            sql_preview: cx.new(|cx| TextareaState::new(window, cx)),
+            sql_preview_shown: String::new(),
             reveal: None,
         };
         view.load_row_key(cx);
@@ -870,6 +884,36 @@ impl TableView {
         // what makes leaving a cell and leaving the row the same thing.
         self.grid.update(cx, |grid, cx| grid.commit_editor(cx));
 
+        let write = match self.build_write(rows, cx) {
+            Ok(Some(write)) => write,
+            Ok(None) => return,
+            Err(message) => {
+                self.error = Some(message);
+                cx.notify();
+                return;
+            }
+        };
+
+        // On a connection that confirms writes, the statements go on screen
+        // instead of to the server, and wait there for an answer.
+        if self.connection.config.safety.confirms_writes() {
+            self.error = None;
+            self.notice = None;
+            self.confirming = Some(write);
+            cx.notify();
+            return;
+        }
+
+        self.run_write(write, cx);
+    }
+
+    /// The write the staged rows (or only `rows`) make, statements in the
+    /// order they run. `None` when nothing is staged; an error when a row
+    /// cannot be addressed or the only change is an empty new row.
+    ///
+    /// Both Apply and the SQL preview build through here, so what the
+    /// preview shows is what Apply would send.
+    fn build_write(&self, rows: Option<&[usize]>, cx: &App) -> Result<Option<Confirming>, String> {
         // A row marked for deletion is not edited: whatever was typed into it
         // goes with it.
         let deletions: Vec<usize> = if rows.is_none() {
@@ -896,15 +940,13 @@ impl TableView {
         };
 
         if staged.is_empty() && drafts.is_empty() && deletions.is_empty() {
-            return;
+            return Ok(None);
         }
 
         let mut statements = Vec::with_capacity(staged.len() + drafts.len() + deletions.len());
         for row in &staged {
             let Some((sql, params)) = self.update_statement(row, cx) else {
-                self.error = Some("this row cannot be addressed, so it was not written".into());
-                cx.notify();
-                return;
+                return Err("this row cannot be addressed, so it was not written".into());
             };
             statements.push((sql, params));
         }
@@ -922,17 +964,13 @@ impl TableView {
 
         for row in &deletions {
             let Some((sql, params)) = self.delete_statement(*row, cx) else {
-                self.error = Some("this row cannot be addressed, so it was not deleted".into());
-                cx.notify();
-                return;
+                return Err("this row cannot be addressed, so it was not deleted".into());
             };
             statements.push((sql, params));
         }
 
         if statements.is_empty() {
-            self.error = Some("the new row is empty, so there was nothing to write".into());
-            cx.notify();
-            return;
+            return Err("the new row is empty, so there was nothing to write".into());
         }
 
         let rows = staged.len();
@@ -949,25 +987,13 @@ impl TableView {
             || staged.iter().any(|staged| self.touches_key(staged))
             || staged.iter().any(|staged| self.touches_blob(staged));
 
-        let write = Confirming {
+        Ok(Some(Confirming {
             summary: applied_summary(rows, inserted, deletions.len()),
             question: change_summary(rows, inserted, deletions.len()),
             statements,
             written: staged,
             stale,
-        };
-
-        // On a connection that confirms writes, the statements go on screen
-        // instead of to the server, and wait there for an answer.
-        if self.connection.config.safety.confirms_writes() {
-            self.error = None;
-            self.notice = None;
-            self.confirming = Some(write);
-            cx.notify();
-            return;
-        }
-
-        self.run_write(write, cx);
+        }))
     }
 
     /// Run a built write and put what it did into the grid.
@@ -1622,7 +1648,8 @@ impl Focusable for TableView {
 }
 
 impl Render for TableView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_sql_preview(window, cx);
         let busy = self.error.is_none() && (self.loading || self.committing);
         let elapsed = self.busy_clock.track(busy, cx);
         v_flex()
@@ -1630,6 +1657,7 @@ impl Render for TableView {
             .key_context("TableView")
             .on_action(cx.listener(Self::on_apply_edits))
             .on_action(cx.listener(Self::on_discard_edits))
+            .on_action(cx.listener(Self::on_preview_edits))
             .on_action(cx.listener(Self::on_edit_cell))
             .on_action(cx.listener(Self::on_set_null))
             .on_action(cx.listener(Self::on_cancel_edit))
@@ -1656,6 +1684,9 @@ impl Render for TableView {
             } else {
                 self.grid.clone().into_any_element()
             }))
+            .when(self.show_sql, |this| {
+                this.child(self.render_sql_preview(cx))
+            })
             .when(self.confirming.is_some(), |this| {
                 this.child(self.render_confirm(cx))
             })

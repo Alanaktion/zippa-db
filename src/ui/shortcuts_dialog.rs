@@ -172,6 +172,7 @@ const GROUPS: &[Group] = &[
             ("Add a row to fill in", &["secondary-shift-i"]),
             ("Mark rows for deletion", &["secondary-backspace"]),
             ("Take the deletion mark off", &["secondary-shift-backspace"]),
+            ("Show the SQL for staged changes", &["secondary-alt-p"]),
             ("Apply staged changes", &["secondary-s"]),
             ("Discard staged changes", &["secondary-alt-z"]),
             ("Toggle the row panel", &["secondary-\\"]),
