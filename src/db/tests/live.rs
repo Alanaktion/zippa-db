@@ -743,6 +743,16 @@ async fn live_postgres_keepalive_notices_a_backend_ended_while_idle() {
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     assert_eq!(connection.keepalive(false).await, Keepalive::Alive);
 
+    // The next run is refused once, rather than run outside the transaction
+    // the tab had open; the one after starts fresh.
+    let refused = pinned
+        .run_query_with("SELECT 1", &[])
+        .await
+        .expect_err("the first run after a lost transaction should be refused");
+    assert!(
+        format!("{refused:#}").contains("rolling back"),
+        "{refused:#}"
+    );
     let after = pinned
         .run_query_with("SELECT 1", &[])
         .await

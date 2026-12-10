@@ -23,7 +23,7 @@
 //! transaction control, the statements that commit implicitly, and
 //! `autocommit`.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -92,10 +92,12 @@ struct Shared {
     /// Set while a keepalive ping holds `held`, so a run that finds the lock
     /// taken waits for the ping rather than failing as if the tab were busy.
     pinging: AtomicBool,
-    /// Bumped each time the held connection is let go, so a run that waited
-    /// out a ping can tell the ping found it dead and dropped it — and with
-    /// it whatever transaction the run meant to join.
-    generation: AtomicU64,
+    /// Set when a keepalive ping let go of a connection that had a
+    /// transaction open. The tab's next run is refused once, whenever it
+    /// comes (waiting out that ping, or long after): run on a fresh session
+    /// it would commit outside the transaction the user believes is open,
+    /// such as staged result edits applied with no savepoint around them.
+    lost_transaction: AtomicBool,
 }
 
 /// The checked-out connection, and the pool slot it takes up.
@@ -130,7 +132,7 @@ impl PinnedConnection {
                 tracker: Mutex::new(Tracker::default()),
                 backend: Mutex::new(None),
                 pinging: AtomicBool::new(false),
-                generation: AtomicU64::new(0),
+                lost_transaction: AtomicBool::new(false),
             }),
         }
     }
@@ -368,21 +370,19 @@ impl PinnedConnection {
             // A keepalive ping is quick, and the run is what the user asked
             // for: wait for the ping instead of refusing the run.
             Err(_) if self.shared.pinging.load(Ordering::Acquire) => {
-                let before = self.shared.generation.load(Ordering::Acquire);
-                let held = self.shared.held.clone().lock_owned().await;
-                // The ping found the connection dead and let it go. Carrying
-                // on would run on a fresh session outside the transaction
-                // the tab had open, so the run is refused instead.
-                if self.shared.generation.load(Ordering::Acquire) != before {
-                    return Err(anyhow!(
-                        "the server had closed this tab's connection, so nothing was run; \
-                         any transaction it had open was rolled back"
-                    ));
-                }
-                held
+                self.shared.held.clone().lock_owned().await
             }
             Err(_) => return Err(anyhow!("this tab is still running something")),
         };
+
+        // Checked with the lock held, so it holds however the run and the
+        // ping that set it interleaved.
+        if self.shared.lost_transaction.swap(false, Ordering::AcqRel) {
+            return Err(anyhow!(
+                "the server had closed this tab's connection, rolling back the transaction it \
+                 had open, so nothing was run. Run again to start on a fresh connection"
+            ));
+        }
 
         if held.session.is_none() {
             let permit = self.connection.pinned_permit()?;
@@ -434,6 +434,9 @@ impl PinnedConnection {
             Ok(()) => PinnedKeepalive::Alive,
             Err(_) => {
                 let transaction = guard.state();
+                if transaction.is_open() {
+                    self.shared.lost_transaction.store(true, Ordering::Release);
+                }
                 guard.discard();
                 PinnedKeepalive::Lost { transaction }
             }
@@ -563,7 +566,6 @@ impl PinGuard {
     pub(crate) fn discard(&mut self) {
         if let Some(session) = self.held.session.take() {
             let_go(session);
-            self.shared.generation.fetch_add(1, Ordering::AcqRel);
         }
         if let Ok(mut tracker) = self.shared.tracker.lock() {
             *tracker = Tracker::default();
