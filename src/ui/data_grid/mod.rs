@@ -986,20 +986,7 @@ impl DataGrid {
     /// A column nobody typed into is absent, so the `INSERT` can leave it out
     /// and let the server put its own default there.
     pub fn drafts(&self, cx: &App) -> Vec<Vec<(usize, Cell)>> {
-        self.table
-            .read(cx)
-            .delegate()
-            .drafts
-            .iter()
-            .map(|draft| {
-                let mut cells: Vec<(usize, Cell)> = draft
-                    .iter()
-                    .map(|(col, value)| (*col, value.clone()))
-                    .collect();
-                cells.sort_by_key(|(col, _)| *col);
-                cells
-            })
-            .collect()
+        draft_rows(&self.table.read(cx).delegate().drafts)
     }
 
     /// How many rows are waiting to be written: edited ones and new ones.
@@ -1359,21 +1346,28 @@ impl DataGrid {
 
     /// Edits waiting to be written, by row, in result order.
     pub fn staged(&self, cx: &App) -> Vec<StagedRow> {
-        let delegate = self.table.read(cx).delegate();
-        let mut rows: HashMap<usize, Vec<(usize, Cell)>> = HashMap::new();
-        for ((row, col), value) in &delegate.edits {
-            rows.entry(*row).or_default().push((*col, value.clone()));
-        }
+        staged_rows(&self.table.read(cx).delegate().edits)
+    }
 
-        let mut staged: Vec<StagedRow> = rows
-            .into_iter()
-            .map(|(row, mut cells)| {
-                cells.sort_by_key(|(col, _)| *col);
-                StagedRow { row, cells }
-            })
-            .collect();
-        staged.sort_by_key(|staged| staged.row);
-        staged
+    /// [`Self::staged`] and [`Self::drafts`] as they would be if the open
+    /// cell editor were finished now, without finishing it: what Apply
+    /// would write, for the SQL preview, which must not change the grid
+    /// while it draws.
+    pub fn staged_with_editor(&self, cx: &App) -> (Vec<StagedRow>, Vec<Vec<(usize, Cell)>>) {
+        let delegate = self.table.read(cx).delegate();
+        let Some((row_ix, col_ix)) = delegate.editing else {
+            return (staged_rows(&delegate.edits), draft_rows(&delegate.drafts));
+        };
+        let text = self.editor.read(cx).value().to_string();
+        let value = staged_value(text, Settings::global(cx).coerce_null_literal);
+        let (edits, drafts) = delegate.staged_as_if(row_ix, col_ix, value);
+        (staged_rows(&edits), draft_rows(&drafts))
+    }
+
+    /// The text box a cell is edited in, for an owner that shows what the
+    /// edit would do while it is typed.
+    pub fn editor(&self) -> &Entity<InputState> {
+        &self.editor
     }
 
     fn row_has_edits(&self, row: usize, cx: &App) -> bool {
@@ -1746,6 +1740,39 @@ impl Render for DataGrid {
             )
             .into_any_element()
     }
+}
+
+/// Staged cells grouped by row, each row's cells and the rows themselves in
+/// result order.
+fn staged_rows(edits: &HashMap<(usize, usize), Cell>) -> Vec<StagedRow> {
+    let mut rows: HashMap<usize, Vec<(usize, Cell)>> = HashMap::new();
+    for ((row, col), value) in edits {
+        rows.entry(*row).or_default().push((*col, value.clone()));
+    }
+    let mut staged: Vec<StagedRow> = rows
+        .into_iter()
+        .map(|(row, mut cells)| {
+            cells.sort_by_key(|(col, _)| *col);
+            StagedRow { row, cells }
+        })
+        .collect();
+    staged.sort_by_key(|staged| staged.row);
+    staged
+}
+
+/// Rows being built by hand, each one's typed cells in column order.
+fn draft_rows(drafts: &[HashMap<usize, Cell>]) -> Vec<Vec<(usize, Cell)>> {
+    drafts
+        .iter()
+        .map(|draft| {
+            let mut cells: Vec<(usize, Cell)> = draft
+                .iter()
+                .map(|(col, value)| (*col, value.clone()))
+                .collect();
+            cells.sort_by_key(|(col, _)| *col);
+            cells
+        })
+        .collect()
 }
 
 #[cfg(test)]

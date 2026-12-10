@@ -39,6 +39,16 @@ impl TableView {
         self.confirming.as_ref().map(|write| write.question.clone())
     }
 
+    /// Throw every staged edit away, as answering Discard does.
+    pub(crate) fn discard_for_test(&mut self, cx: &mut Context<Self>) {
+        self.discard_now(cx);
+    }
+
+    /// The statements the SQL preview shows, when it is open.
+    pub(crate) fn sql_preview_for_test(&self) -> Option<String> {
+        self.show_sql.then(|| self.sql_preview_shown.clone())
+    }
+
     pub(crate) fn row_key_for_test(&self) -> Option<RowKey> {
         self.row_key.clone()
     }

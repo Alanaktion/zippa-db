@@ -18,8 +18,8 @@ use super::{
     binary_placeholder, keyword_literal, quote_identifier, typed_placeholder,
 };
 use super::{
-    Decision, OnFailure, PinnedConnection, QueryOutcome, QuerySource, ScriptFailure, ScriptMode,
-    ScriptOutcome, ScriptRun, Step, TxnState,
+    Decision, Keepalive, OnFailure, PinnedConnection, PinnedKeepalive, QueryOutcome, QuerySource,
+    ScriptFailure, ScriptMode, ScriptOutcome, ScriptRun, Step, TxnState,
 };
 
 pub(crate) struct TempDatabase {

@@ -56,6 +56,7 @@ pub mod export_file;
 pub mod health;
 pub mod history;
 pub mod import;
+pub mod keepalive;
 pub mod mysql;
 pub mod params;
 pub mod pinned;
@@ -93,7 +94,8 @@ pub use connection::{
 };
 pub use ddl::TableExtras;
 pub use import::{ImportProgress, ImportRequest, ImportSummary, OnError};
-pub use pinned::{PinnedConnection, TxnState};
+pub use keepalive::Keepalive;
+pub use pinned::{PinnedConnection, PinnedKeepalive, TxnState};
 pub use plan::{Explained, Plan, PlanNode};
 pub use query_log::{LoggedQuery, QueryOutcome, QuerySource};
 pub use remote::Upload;

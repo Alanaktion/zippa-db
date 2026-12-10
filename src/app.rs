@@ -1235,6 +1235,9 @@ impl Workspace {
                         session.read(cx).connection().config.safety,
                         cx,
                     ))
+                    // A connection the keepalive found dropped says so here,
+                    // from any tab, with Reconnect one click away.
+                    .children(Session::render_link_badge(&session, cx))
                     .child(
                         div()
                             .flex_none()

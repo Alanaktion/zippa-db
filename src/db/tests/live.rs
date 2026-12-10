@@ -681,6 +681,81 @@ async fn live_postgres_a_terminated_backend_reads_as_a_lost_connection() {
     victim.close().await;
 }
 
+/// A keepalive notices a backend the server ended while it sat idle: a
+/// query tab's connection is let go (its transaction with it) and the tab's
+/// next run opens a fresh one; a pooled one is replaced without fuss.
+/// Against `compose.yaml`'s `postgres` service.
+#[tokio::test]
+#[ignore = "needs a live Postgres server; see live_postgres_processes_lists_and_kills_another_connection"]
+async fn live_postgres_keepalive_notices_a_backend_ended_while_idle() {
+    let watcher = live_postgres("ZIPPA_TEST_POSTGRES_URL", "app").await;
+    let connection = Arc::new(live_postgres("ZIPPA_TEST_POSTGRES_URL", "app").await);
+
+    // Ended by their pids: `pg_stat_activity.query` holds the last statement,
+    // which on the tab is its own transaction-state read, not the marker.
+    let pinned = PinnedConnection::new(connection.clone());
+    pinned.run_query_with("BEGIN", &[]).await.expect("begin");
+    let pin_pid = pinned
+        .run_query_with("SELECT pg_backend_pid()", &[])
+        .await
+        .expect("pid on the pin")
+        .rows[0][0]
+        .clone()
+        .expect("a pid");
+    let pool_pid = connection
+        .run_query("SELECT pg_backend_pid()")
+        .await
+        .expect("pid on the pool")
+        .rows[0][0]
+        .clone()
+        .expect("a pid");
+    // sqlx hands a connection back to its pool on a task of its own, so it
+    // is not idle (and pingable) the instant the query returns.
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(pinned.keepalive().await, PinnedKeepalive::Alive);
+    assert_eq!(connection.keepalive(false).await, Keepalive::Alive);
+
+    watcher
+        .run_query(&format!(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
+             WHERE pid IN ({pin_pid}, {pool_pid})"
+        ))
+        .await
+        .expect("could not end the idle backends");
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+    assert_eq!(
+        pinned.keepalive().await,
+        PinnedKeepalive::Lost {
+            transaction: TxnState::Open
+        }
+    );
+    assert_eq!(
+        pinned.state(),
+        TxnState::Idle,
+        "the transaction went with it"
+    );
+
+    // The server is still there, so the pool's dropped connection is quietly
+    // replaced rather than reported. Checked before the tab's next run, which
+    // would otherwise be handed (and replace) the dead one first.
+    assert_eq!(connection.keepalive(false).await, Keepalive::Replaced);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(connection.keepalive(false).await, Keepalive::Alive);
+
+    let after = pinned
+        .run_query_with("SELECT 1", &[])
+        .await
+        .expect("the next run should open a fresh connection");
+    assert_eq!(after.rows[0][0].as_deref(), Some("1"));
+
+    // The tab's connection is never handed back, so the pool cannot close
+    // around it.
+    drop(pinned);
+    watcher.close().await;
+    connection.close().await;
+}
+
 /// `server_variables` reads `pg_settings`, with `max_connections` (a
 /// `postmaster`-context setting every server has) standing in for "the list
 /// actually came back shaped the way `VARIABLES_SQL` assumes."

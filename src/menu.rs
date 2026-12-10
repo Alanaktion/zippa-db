@@ -43,8 +43,8 @@ use crate::ui::session::{
 use crate::ui::settings_window::{OpenSettings, ResetZoom, ZoomIn, ZoomOut};
 use crate::ui::shortcuts_dialog::ShowShortcuts;
 use crate::ui::table_view::{
-    ApplyEdits, DeleteRows, DiscardEdits, FirstPage, InsertRow, LastPage, NextPage, PreviousPage,
-    RestoreRows, SetNull, ToggleRowPanel,
+    ApplyEdits, DeleteRows, DiscardEdits, FirstPage, InsertRow, LastPage, NextPage, PreviewEdits,
+    PreviousPage, RestoreRows, SetNull, ToggleRowPanel,
 };
 
 // Not bound by the keymap: nothing else in the app reaches for the app-level
@@ -157,6 +157,7 @@ fn menus() -> Vec<Menu> {
             MenuItem::action("Delete Rows", DeleteRows),
             MenuItem::action("Restore Rows", RestoreRows),
             MenuItem::separator(),
+            MenuItem::action("Show SQL for Edits", PreviewEdits),
             MenuItem::action("Apply Edits", ApplyEdits),
             MenuItem::action("Discard Edits", DiscardEdits),
             MenuItem::separator(),
@@ -295,6 +296,7 @@ mod tests {
             ("Set NULL", TypeId::of::<SetNull>()),
             ("Delete Rows", TypeId::of::<DeleteRows>()),
             ("Restore Rows", TypeId::of::<RestoreRows>()),
+            ("Show SQL for Edits", TypeId::of::<PreviewEdits>()),
             ("Apply Edits", TypeId::of::<ApplyEdits>()),
             ("Discard Edits", TypeId::of::<DiscardEdits>()),
             ("Copy Cell or Rows", TypeId::of::<CopyValue>()),

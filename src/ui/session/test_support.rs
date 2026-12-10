@@ -702,6 +702,22 @@ impl Session {
 
     /// The panel the user was last focused in, for a test to drive.
     #[cfg(test)]
+    /// Why the connection is known to be lost, when a ping found it so.
+    pub(crate) fn link_lost(&self) -> Option<&str> {
+        self.link_lost.as_deref()
+    }
+
+    /// Send one round of keepalive pings now, rather than on the interval.
+    pub(crate) fn keepalive_tick_for_test(&mut self, cx: &mut Context<Self>) {
+        self.keepalive_tick(cx);
+    }
+
+    /// The active query tab's connection, once it has run something.
+    pub(crate) fn active_pin_for_test(&self, cx: &App) -> Option<crate::db::PinnedConnection> {
+        self.active_panel()
+            .and_then(|panel| panel.read(cx).pinned_clone())
+    }
+
     pub(crate) fn active_panel_for_test(&self) -> Option<Entity<SessionPanel>> {
         self.active_panel()
     }
