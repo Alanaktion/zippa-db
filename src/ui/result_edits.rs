@@ -151,8 +151,10 @@ impl ResultEdits {
         pinned: Option<PinnedConnection>,
         cx: &mut Context<Self>,
     ) {
+        // A run still out keeps its hold: switching to another of the
+        // tab's results meanwhile must not open a grid the run's rows will
+        // replace. The run's end lifts it (`set_run_pending(false)`).
         self.shown += 1;
-        self.run_pending = false;
         self.writing = None;
         self.committing = false;
         self.confirming = None;
@@ -223,7 +225,6 @@ impl ResultEdits {
     /// database changed.
     pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
         self.shown += 1;
-        self.run_pending = false;
         self.writing = None;
         self.committing = false;
         self.state = EditState::None;
