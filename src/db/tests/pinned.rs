@@ -341,11 +341,14 @@ async fn a_result_write_is_refused_once_its_session_is_gone() {
     let pinned = PinnedConnection::new(connection.clone());
 
     pinned.run_query_with("BEGIN", &[]).await.expect("begin");
-    pinned
+    let read = pinned
         .run_query_with("SELECT * FROM items", &[])
         .await
         .expect("select");
-    let read_on = pinned.session_number();
+    // The result says which session read it, so a tab looking back at it
+    // later is not told the number of whatever session it holds by then.
+    let read_on = read.session;
+    assert_eq!(read_on, pinned.session_number());
     pinned.lock().await.expect("lock").discard();
 
     let write = || {
@@ -364,12 +367,16 @@ async fn a_result_write_is_refused_once_its_session_is_gone() {
             "attempt {attempt}: {refused:#}"
         );
     }
-    // A run in between, which opens a fresh session, does not make them
-    // writable either.
-    pinned
+    // A run in between, which opens a fresh session — here from another
+    // tab sharing the connection — does not make them writable either.
+    let other_tab = pinned.clone();
+    let fresh = other_tab
         .run_query_with("SELECT 1", &[])
         .await
         .expect("a fresh session");
+    assert_ne!(fresh.session, read_on, "a new session, a new number");
+    // The pool cannot close around a tab's connection.
+    drop(other_tab);
     assert!(pinned.write_rows(write(), read_on).await.is_err());
     let name = connection
         .run_query("SELECT name FROM items WHERE id = 1")

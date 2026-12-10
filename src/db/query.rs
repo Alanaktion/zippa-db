@@ -84,6 +84,10 @@ pub struct QueryResult {
     /// API to capture one per query, so a Postgres run's messages stay
     /// empty rather than being guessed at.
     pub messages: Vec<QueryMessage>,
+    /// Which of a query tab's sessions read it (each checkout of the tab's
+    /// connection is numbered), so its staged edits are written on that session or not at all; `0` for a result
+    /// not read on a tab's connection.
+    pub session: u64,
 }
 
 impl QueryResult {

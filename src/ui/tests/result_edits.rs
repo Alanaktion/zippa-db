@@ -401,3 +401,63 @@ fn undo_takes_back_a_staged_result_edit(cx: &mut TestAppContext) {
         assert_eq!(grid.cell_for_test(0, 1, cx), Some("alpha".into()));
     });
 }
+
+/// A result keeps the session that read it. Once the tab has let that
+/// session go and a fresh one has answered on its connection — as another
+/// tab sharing it would open — switching back to one of the earlier results
+/// and applying an edit is refused, rather than written on the fresh session
+/// outside whatever transaction the rows were read in.
+#[gpui_kit::test]
+fn an_earlier_result_is_not_written_on_a_session_opened_since(cx: &mut TestAppContext) {
+    let (database, handle) = session_with_objects(cx);
+    prepare_editor(
+        cx,
+        handle,
+        "select id, name from items order by id;\nselect id, name from items order by id desc;",
+        0,
+    );
+    press(cx, handle, "secondary-shift-enter");
+    cx.run_until_parked();
+
+    // The connection goes, and a run from another tab sharing it opens the
+    // next one.
+    let pin = handle
+        .read_with(cx, |session, cx| session.active_pin_for_test(cx))
+        .unwrap()
+        .expect("the tab ran on its own connection");
+    runtime::block_on(async {
+        pin.lock().await.expect("lock").discard();
+        pin.clone()
+            .run_query_with("select 1", &[])
+            .await
+            .expect("a fresh session");
+    });
+
+    handle
+        .update(cx, |session, _, cx| session.pick_result_for_test(1, cx))
+        .unwrap();
+    cx.run_until_parked();
+    let target = target(cx, handle);
+    assert_eq!(target.table, "items");
+
+    let (edits, grid) = result_edits(cx, handle);
+    stage_grid_cell(cx, &grid, 0, 1, "too late");
+    focus_grid_entity(cx, &grid);
+    press(cx, handle, "secondary-s");
+    cx.run_until_parked();
+
+    let (_, error) = edits.read_with(cx, |edits, _| edits.notice_for_test());
+    let error = error.expect("the write should be refused");
+    assert!(error.contains("read on"), "{error}");
+    for id in [1, 2] {
+        assert_ne!(
+            runtime::block_on(name_of(&database, id)),
+            Some("too late".to_string()),
+            "nothing should be written"
+        );
+    }
+    assert!(
+        grid.read_with(cx, |grid, cx| !grid.staged(cx).is_empty()),
+        "the edit stays staged, to be discarded"
+    );
+}
