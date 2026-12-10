@@ -155,6 +155,9 @@ impl ProcessListView {
                 this.loading = false;
                 this.grid.update(cx, |grid, cx| grid.set_loading(false, cx));
                 match result {
+                    // A row picked while a quiet read ran must not be
+                    // dropped under the user; the next tick tries again.
+                    Ok(Ok(_)) if quiet && this.grid.read(cx).has_picked_rows(cx) => {}
                     Ok(Ok(result)) => {
                         this.error = None;
                         this.grid.update(cx, |grid, cx| grid.set_result(result, cx));

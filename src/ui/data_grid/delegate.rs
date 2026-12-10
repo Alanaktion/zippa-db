@@ -18,13 +18,13 @@ use gpui_kit::component::{ActiveTheme, Icon, Sizable, Size, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Context, Div, Entity, Focusable as _, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent,
-    Pixels, SharedString, Stateful, Window, div, px,
+    Pixels, SharedString, Stateful, Window, div, px, relative,
 };
 
 use crate::db::Engine;
 use crate::db::export::Format;
 use crate::db::query::{self, Cell, QueryResult};
-use crate::settings::Settings;
+use crate::settings::{self, Settings};
 
 use super::layout::MIN_COLUMN_WIDTH;
 
@@ -405,6 +405,14 @@ impl TableDelegate for ResultDelegate {
             // The table paints its selected-cell tint over this, so the editor
             // carries its own background to stay readable underneath it.
             let pad = cell_padding();
+            // The kit's `xsmall` box is 1.25rem tall with a 1.25rem line,
+            // which holds the default size at any zoom. A larger grid size
+            // would clip in it, so then the line follows the text and the
+            // box fills the row.
+            let default = px(f32::from(settings::DEFAULT_GRID_FONT_SIZE))
+                * Settings::global(cx).zoom_factor();
+            let enlarged = self.text_size > default;
+            let row = settings::grid_row_height(self.text_size);
             return div()
                 .size_full()
                 .px(pad.left)
@@ -417,7 +425,12 @@ impl TableDelegate for ResultDelegate {
                         .appearance(false)
                         .bordered(false)
                         .font_family(self.font.clone())
-                        .text_size(self.text_size),
+                        .text_size(self.text_size)
+                        .when(enlarged, |input| {
+                            input
+                                .line_height(relative(1.25))
+                                .h(row - pad.top - pad.bottom)
+                        }),
                 )
                 .into_any_element();
         }

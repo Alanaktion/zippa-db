@@ -547,7 +547,11 @@ pub fn editor_font_size(cx: &App) -> Pixels {
 
 /// The result grid's text size, zoom included.
 pub fn grid_font_size(cx: &App) -> Pixels {
-    let settings = Settings::global(cx);
+    grid_text_size(Settings::global(cx))
+}
+
+/// The result grid's text size that `settings` ask for, zoom included.
+pub fn grid_text_size(settings: &Settings) -> Pixels {
     scaled(settings.grid_font_size, settings)
 }
 

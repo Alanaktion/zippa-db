@@ -20,8 +20,8 @@ use gpui_kit::component::table::{ColumnSort, DataTable, TableEvent, TableState};
 use gpui_kit::component::{ActiveTheme, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseUpEvent, Pixels,
-    ScrollStrategy, Window, actions, div, px,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseUpEvent, ScrollStrategy,
+    Window, actions, div,
 };
 
 use crate::db::Engine;
@@ -1594,8 +1594,14 @@ fn staged_value(text: String, coerce: bool) -> Cell {
 /// kit's own `xsmall`, whose row it was drawn at before the size was a
 /// setting; any other takes a row height of its own, which also widens the
 /// gap the table leaves for a header's sort control from 4px to 8px.
-fn table_size(text_size: Pixels) -> Size {
-    if text_size == px(f32::from(settings::DEFAULT_GRID_FONT_SIZE)) {
+fn table_size(settings: &Settings) -> Size {
+    let text_size = settings::grid_text_size(settings);
+    // Only at actual size: `xsmall` also sets the headers to `text_xs`,
+    // which zoom scales, so a zoomed grid that happens to land on 12px
+    // would draw its headers larger than its cells.
+    if settings.zoom == settings::DEFAULT_ZOOM
+        && settings.grid_font_size == settings::DEFAULT_GRID_FONT_SIZE
+    {
         Size::XSmall
     } else {
         Size::Size(settings::grid_row_height(text_size))
@@ -1656,10 +1662,35 @@ impl Render for DataGrid {
             .text_size(text_size)
             .child(
                 DataTable::new(&self.table)
-                    .with_size(table_size(text_size))
+                    .with_size(table_size(Settings::global(cx)))
                     .stripe(Settings::global(cx).stripe_rows)
                     .bordered(false),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::px;
+
+    use super::*;
+
+    #[test]
+    fn only_the_default_size_at_actual_zoom_keeps_the_kits_xsmall_table() {
+        assert_eq!(table_size(&Settings::default()), Size::XSmall);
+        // 8px at 150% is 12px text too, but the kit's `xsmall` headers
+        // would be zoomed to 18px, so it takes a size of its own.
+        let zoomed = Settings {
+            zoom: 150,
+            grid_font_size: 8,
+            ..Settings::default()
+        };
+        assert_eq!(table_size(&zoomed), Size::Size(px(26.)));
+        let larger = Settings {
+            grid_font_size: 18,
+            ..Settings::default()
+        };
+        assert_eq!(table_size(&larger), Size::Size(px(39.)));
     }
 }
