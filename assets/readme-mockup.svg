@@ -1,287 +1,275 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" role="img" aria-label="Zippa DB app window mockup">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" role="img" aria-label="Zippa DB app window: a schema sidebar, a query tab with a SQL editor, and its result grid with one staged edit">
   <title>Zippa DB — app window</title>
   <style>
     :root {
-      --base: #F4F5F8;
-      --panel: #FFFFFF;
-      --side: #F7F8FA;
-      --subtle: #EAECEF;
-      --border: #D5D8E1;
-      --hairline: #D5D8E1;
-      --text: #1E202B;
-      --muted: #6C7393;
-      --violet: #7C4DFF;
-      --violet-bg: rgba(124, 77, 255, 0.10);
-      --tab-active: #F4F5F8;
+      --bg: #FFFFFF; --title: #F9FAFB; --side: #F4F5F8; --border: #D5D8E1;
+      --fg: #040517; --fg2: #1E202B; --muted: #6C7393; --violet: #7C4DFF;
+      --primary: #8264FF; --primary-fg: #F4F5F8; --tabbar: #EAECEF;
+      --seg: #EAECEF; --seg-on: #FFFFFF; --hover: #EAECEF; --head: #F4F5F8;
+      --even: #F4F5F8; --sel: #DFDCF8; --rowline: #E4E6EC; --curline: #F4F5F8;
+      --ln: #9AA1B8; --cb: #A9AEBB; --status: #F4F5F8; --edited: #C9EBD9;
+      --warn: #C2410B; --kw: #6800F4; --str: #006C21; --ty: #6447C6;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --base: #16171D;
-        --panel: #1C1E26;
-        --side: #17181F;
-        --subtle: #242734;
-        --border: #2E3244;
-        --hairline: #2E3244;
-        --text: #C0CAF5;
-        --muted: #565F89;
-        --violet: #BB9AF7;
-        --violet-bg: rgba(187, 154, 247, 0.12);
-        --tab-active: #16171D;
+        --bg: #16171D; --title: #161720; --side: #1A1B23; --border: #2E3244;
+        --fg: #C0CAF5; --fg2: #C0CAF5; --muted: #6A73A0; --violet: #BB9AF7;
+        --primary: #BB9AF7; --primary-fg: #16171D; --tabbar: #16171D;
+        --seg: #242734; --seg-on: #16171D; --hover: #242734; --head: #16171D;
+        --even: #1D1E23; --sel: #453D58; --rowline: #2E3244; --curline: #242734;
+        --ln: #565F89; --cb: #414868; --status: #161720; --edited: #34452F;
+        --warn: #FF9E64; --kw: #A193FF; --str: #9ECE6A; --ty: #C1B9FF;
       }
     }
-    text { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-    .mono { font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace; }
-    .t-title { font-size: 15px; font-weight: 600; fill: var(--text); }
-    .t-muted { fill: var(--muted); }
-    .t-label { font-size: 10px; font-weight: 600; letter-spacing: 1.2px; fill: var(--muted); }
-    .t-item { font-size: 13.5px; fill: var(--text); }
-    .t-cell { font-size: 12.5px; fill: var(--text); }
-    .t-head { font-size: 12.5px; font-weight: 500; fill: var(--muted); }
-    .t-small { font-size: 12px; fill: var(--muted); }
-    .t-tab { font-size: 13px; fill: var(--muted); }
-    .t-tab-active { font-size: 13px; font-weight: 500; fill: var(--text); }
+    svg { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; font-size: 13px; fill: var(--fg2); }
+    .m { font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace; }
+    .fg { fill: var(--fg); }
+    .mu { fill: var(--muted); }
+    .sm { font-size: 12px; }
+    .xs { font-size: 11.5px; }
+    .ln { stroke: var(--border); stroke-width: 1; fill: none; }
+    .ic { fill: none; stroke: var(--fg2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .ic-mu { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .ic-on { fill: none; stroke: var(--primary-fg); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .ic-run { fill: none; stroke: var(--primary-fg); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .kw { fill: var(--kw); } .str { fill: var(--str); } .ty { fill: var(--ty); }
   </style>
-
   <defs>
-    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
-      <feDropShadow dx="0" dy="12" stdDeviation="24" flood-color="#000000" flood-opacity="0.18"/>
-    </filter>
-    <!-- database glyph -->
-    <g id="i-db" fill="none" stroke="currentColor" stroke-width="1.6">
-      <ellipse cx="0" cy="-4" rx="7" ry="3"/>
-      <path d="M -7 -4 v 8 c 0 1.7 3.1 3 7 3 s 7 -1.3 7 -3 v -8"/>
-      <path d="M -7 0 c 0 1.7 3.1 3 7 3 s 7 -1.3 7 -3"/>
-    </g>
-    <!-- search glyph -->
-    <g id="i-search" fill="none" stroke="currentColor" stroke-width="1.8">
-      <circle cx="-1.5" cy="-1.5" r="5.5"/>
-      <path d="M 2.8 2.8 L 7 7"/>
-    </g>
-    <!-- plus glyph -->
-    <g id="i-plus" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-      <path d="M -6 0 H 6 M 0 -6 V 6"/>
-    </g>
-    <!-- x glyph -->
-    <g id="i-x" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-      <path d="M -4.5 -4.5 L 4.5 4.5 M 4.5 -4.5 L -4.5 4.5"/>
-    </g>
-    <!-- chevron-down glyph -->
-    <g id="i-chev-d" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M -5 -2 L 0 3 L 5 -2"/>
-    </g>
-    <!-- chevron-left glyph -->
-    <g id="i-chev-l" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M -2 -5 L -7 0 L -2 5"/>
-    </g>
-    <!-- chevron-right glyph -->
-    <g id="i-chev-r" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M 2 -5 L 7 0 L 2 5"/>
-    </g>
-    <!-- table glyph -->
-    <g id="i-table" fill="none" stroke="currentColor" stroke-width="1.6">
-      <rect x="-8" y="-6" width="16" height="12" rx="2"/>
-      <path d="M -8 -1 H 8 M -2 -6 V 6"/>
-    </g>
-    <!-- terminal glyph -->
-    <g id="i-term" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <rect x="-8" y="-7" width="16" height="14" rx="3"/>
-      <path d="M -4 -1 L -1 1.5 L -4 4 M 1 4 H 5"/>
-    </g>
-    <!-- key glyph -->
-    <g id="i-key" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <g transform="translate(-12,-12)">
-        <circle cx="7.5" cy="15.5" r="5.5"/>
-        <path d="m21 2-9.6 9.6"/>
-        <path d="m15.5 7.5 3 3L22 7l-3-3"/>
-      </g>
-    </g>
-    <!-- skip-left / skip-right glyphs -->
-    <g id="i-skip-l" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M 7 8 L -3 0 L 7 -8 Z"/>
-      <path d="M -7 -7 V 7"/>
-    </g>
-    <g id="i-skip-r" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M -7 8 L 3 0 L -7 -8 Z"/>
-      <path d="M 7 -7 V 7"/>
-    </g>
-    <!-- grid glyph -->
-    <g id="i-grid" fill="none" stroke="currentColor" stroke-width="1.6">
-      <rect x="-7" y="-7" width="6" height="6" rx="1"/>
-      <rect x="1" y="-7" width="6" height="6" rx="1"/>
-      <rect x="1" y="1" width="6" height="6" rx="1"/>
-      <rect x="-7" y="1" width="6" height="6" rx="1"/>
-    </g>
-    <!-- bookmark glyph -->
-    <g id="i-bookmark" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
-      <path d="M -7 9 L -7 -7 H 7 V 9 L 0 5 Z"/>
-    </g>
-    <!-- maximize glyph -->
-    <g id="i-max" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M 3 -9 H 9 V -3 M -3 9 H -9 V 3 M 9 -9 L 2 -2 M -9 9 L -2 2"/>
-    </g>
-    <!-- more (ellipsis) glyph -->
-    <g id="i-more" fill="currentColor" stroke="none">
-      <circle cx="-5" cy="0" r="1.4"/>
-      <circle cx="0" cy="0" r="1.4"/>
-      <circle cx="5" cy="0" r="1.4"/>
-    </g>
-    <!-- panel-right glyph -->
-    <g id="i-panel" fill="none" stroke="currentColor" stroke-width="1.6">
-      <rect x="-8" y="-7" width="16" height="14" rx="2"/>
-      <path d="M 3 -7 V 7"/>
-    </g>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="0" dy="10" stdDeviation="18" flood-color="#000" flood-opacity="0.16"/></filter>
+    <clipPath id="win"><rect x="16" y="16" width="1248" height="768" rx="12"/></clipPath>
+    <symbol id="i-chev" viewBox="0 0 24 24" overflow="visible"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24" overflow="visible"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" overflow="visible"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24" overflow="visible"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+    <symbol id="i-query" viewBox="0 0 24 24" overflow="visible"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24" overflow="visible"><path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" overflow="visible"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" overflow="visible"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24" overflow="visible"><path d="M5 12h14"/></symbol>
+    <symbol id="i-max" viewBox="0 0 24 24" overflow="visible"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24" overflow="visible"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24" overflow="visible"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" overflow="visible"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24" overflow="visible"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
   </defs>
-
-  <!-- window -->
-  <rect x="16" y="16" width="1248" height="768" rx="14" fill="var(--panel)" stroke="var(--border)" stroke-width="1.5" filter="url(#shadow)"/>
-  <clipPath id="win"><rect x="16" y="16" width="1248" height="768" rx="14"/></clipPath>
+  <rect x="16" y="16" width="1248" height="768" rx="12" fill="var(--bg)" filter="url(#shadow)"/>
   <g clip-path="url(#win)">
-
-    <!-- title bar -->
-    <line x1="16" y1="64" x2="1264" y2="64" stroke="var(--border)" stroke-width="1"/>
-    <circle cx="44" cy="40" r="7" fill="#FF5F57"/>
-    <circle cx="66" cy="40" r="7" fill="#FEBC2E"/>
-    <circle cx="88" cy="40" r="7" fill="#28C840"/>
-    <circle cx="110" cy="40" r="5" fill="var(--violet)"/>
-    <text x="122" y="45" class="t-title">Local</text>
-    <g transform="translate(168,40)" style="color:var(--muted)"><use href="#i-chev-d"/></g>
-    <text x="180" y="45" class="t-muted" font-size="15">/</text>
-    <g transform="translate(198,42)" style="color:var(--muted)"><use href="#i-db"/></g>
-    <text x="214" y="46" class="mono t-small">store</text>
-    <rect x="460" y="24" width="360" height="32" rx="8" fill="var(--panel)" stroke="var(--border)"/>
-    <g transform="translate(480,40)" style="color:var(--muted)"><use href="#i-search"/></g>
-    <text x="496" y="45" class="t-small">Search tables, tabs, actions…</text>
-
-    <!-- sidebar -->
-    <rect x="16" y="64" width="240" height="720" fill="var(--side)"/>
-    <line x1="256" y1="64" x2="256" y2="784" stroke="var(--border)" stroke-width="1"/>
-    <rect x="30" y="80" width="178" height="32" rx="8" fill="var(--panel)" stroke="var(--border)"/>
-    <g transform="translate(48,96)" style="color:var(--muted)"><use href="#i-search"/></g>
-    <text x="62" y="100" class="t-small">Filter tables</text>
-    <text x="30" y="140" class="t-label">TABLES &amp; VIEWS</text>
-    <g transform="translate(232,136)" style="color:var(--muted)"><use href="#i-more"/></g>
-    <g class="t-item">
-      <text x="42" y="166">categories</text>
-      <text x="42" y="196">customers</text>
-      <text x="42" y="226">order_items</text>
-      <rect x="30" y="238" width="200" height="30" rx="7" fill="var(--violet-bg)"/>
-      <text x="42" y="258" font-weight="500">orders</text>
-      <text x="42" y="288">products</text>
-    </g>
-    <rect x="30" y="730" width="200" height="38" rx="10" fill="var(--subtle)"/>
-    <rect x="33" y="733" width="64" height="32" rx="8" fill="var(--panel)"/>
-    <g transform="translate(65,749)" style="color:var(--text)"><use href="#i-db"/></g>
-    <g transform="translate(130,749)" style="color:var(--muted)"><use href="#i-grid"/></g>
-    <g transform="translate(195,749)" style="color:var(--muted)"><use href="#i-bookmark"/></g>
-
-    <!-- tab bar -->
-    <line x1="256" y1="104" x2="1264" y2="104" stroke="var(--border)" stroke-width="1"/>
-    <g class="t-tab">
-      <g transform="translate(282,84)" style="color:var(--muted)"><use href="#i-term"/></g>
-      <text x="298" y="89">Query 1</text>
-      <g transform="translate(356,84)" style="color:var(--muted)"><use href="#i-x"/></g>
-    </g>
-    <rect x="380" y="64" width="150" height="40" fill="var(--tab-active)"/>
-    <line x1="380" y1="64" x2="380" y2="104" stroke="var(--border)" stroke-width="1"/>
-    <line x1="530" y1="64" x2="530" y2="104" stroke="var(--border)" stroke-width="1"/>
-    <g transform="translate(404,84)" style="color:var(--muted)"><use href="#i-table"/></g>
-    <text x="420" y="89" class="t-tab-active">orders</text>
-    <g transform="translate(508,84)" style="color:var(--muted)"><use href="#i-x"/></g>
-    <g style="color:var(--muted)">
-      <g transform="translate(1184,84)"><use href="#i-plus"/></g>
-      <g transform="translate(1216,84) scale(0.75)"><use href="#i-max"/></g>
-      <g transform="translate(1244,84)"><use href="#i-more"/></g>
-    </g>
-
-    <!-- filter row -->
-    <line x1="256" y1="140" x2="1264" y2="140" stroke="var(--border)" stroke-width="1"/>
-    <g transform="translate(280,122)" color="var(--text)"><use href="#i-plus"/></g>
-    <text x="294" y="127" font-size="13" fill="var(--text)">Filter</text>
-    <rect x="810" y="112" width="200" height="26" rx="7" fill="var(--panel)" stroke="var(--border)"/>
-    <g transform="translate(826,125)" style="color:var(--muted)"><use href="#i-search"/></g>
-    <text x="842" y="129" class="t-small">Search all columns…</text>
-    <text x="1040" y="127" font-size="13" fill="var(--text)">Structure</text>
-    <text x="1130" y="127" font-size="13" fill="var(--text)">Export</text>
-    <g transform="translate(1180,122)" style="color:var(--muted)"><use href="#i-chev-d"/></g>
-    <rect x="1206" y="111" width="28" height="26" rx="6" fill="var(--panel)" stroke="var(--border)"/>
-    <g transform="translate(1220,124)" style="color:var(--text)"><use href="#i-panel"/></g>
-
-    <!-- grid header -->
-    <line x1="256" y1="172" x2="1264" y2="172" stroke="var(--border)" stroke-width="1"/>
-    <g class="t-head">
-      <rect x="276" y="150" width="14" height="14" rx="3" fill="none" stroke="var(--border)" stroke-width="1.4"/>
-      <g transform="translate(320,156) scale(0.6)" style="color:var(--muted)"><use href="#i-key"/></g>
-      <text x="330" y="161">id</text>
-      <text x="430" y="161">customer_id</text>
-      <text x="580" y="161">status</text>
-      <text x="730" y="161">total</text>
-      <text x="880" y="161">created_at</text>
-    </g>
-    <g style="color:var(--muted)">
-      <g transform="translate(352,156) scale(0.7)"><use href="#i-chev-d"/></g>
-      <g transform="translate(518,156) scale(0.7)"><use href="#i-chev-d"/></g>
-      <g transform="translate(630,156) scale(0.7)"><use href="#i-chev-d"/></g>
-      <g transform="translate(772,156) scale(0.7)"><use href="#i-chev-d"/></g>
-      <g transform="translate(962,156) scale(0.7)"><use href="#i-chev-d"/></g>
-    </g>
-
-    <!-- grid rows -->
-    <g class="mono t-cell">
-      <rect x="256" y="172" width="1008" height="32" fill="var(--violet-bg)"/>
-      <line x1="256" y1="204" x2="1264" y2="204" stroke="var(--hairline)" stroke-width="1" opacity="0.6"/>
-      <rect x="276" y="181" width="14" height="14" rx="3" fill="var(--violet)" stroke="var(--violet)" stroke-width="1.4"/>
-      <path d="M 279 188 L 282 191 L 288 185" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="330" y="193">1</text>
-      <text x="430" y="193">42</text>
-      <text x="580" y="193">shipped</text>
-      <text x="730" y="193">129.99</text>
-      <text x="880" y="193">2026-09-20 14:03:11</text>
-
-      <line x1="256" y1="236" x2="1264" y2="236" stroke="var(--hairline)" stroke-width="1" opacity="0.6"/>
-      <rect x="276" y="213" width="14" height="14" rx="3" fill="none" stroke="var(--border)" stroke-width="1.4"/>
-      <text x="330" y="225">2</text>
-      <text x="430" y="225">17</text>
-      <text x="580" y="225">pending</text>
-      <text x="730" y="225">59.50</text>
-      <text x="880" y="225">2026-09-21 09:41:02</text>
-
-      <line x1="256" y1="268" x2="1264" y2="268" stroke="var(--hairline)" stroke-width="1" opacity="0.6"/>
-      <rect x="276" y="245" width="14" height="14" rx="3" fill="none" stroke="var(--border)" stroke-width="1.4"/>
-      <text x="330" y="257">3</text>
-      <text x="430" y="257">42</text>
-      <text x="580" y="257">delivered</text>
-      <text x="730" y="257">24.00</text>
-      <text x="880" y="257">2026-09-22 18:15:47</text>
-
-      <line x1="256" y1="300" x2="1264" y2="300" stroke="var(--hairline)" stroke-width="1" opacity="0.6"/>
-      <rect x="276" y="277" width="14" height="14" rx="3" fill="none" stroke="var(--border)" stroke-width="1.4"/>
-      <text x="330" y="289">4</text>
-      <text x="430" y="289">8</text>
-      <text x="580" y="289">cancelled</text>
-      <text x="730" y="289">199.00</text>
-      <text x="880" y="289">2026-09-23 11:02:36</text>
-
-      <line x1="256" y1="332" x2="1264" y2="332" stroke="var(--hairline)" stroke-width="1" opacity="0.6"/>
-      <rect x="276" y="309" width="14" height="14" rx="3" fill="none" stroke="var(--border)" stroke-width="1.4"/>
-      <text x="330" y="321">5</text>
-      <text x="430" y="321">23</text>
-      <text x="580" y="321">shipped</text>
-      <text x="730" y="321">84.75</text>
-      <text x="880" y="321">2026-09-24 16:55:19</text>
-    </g>
-
-    <!-- grid status bar -->
-    <line x1="256" y1="744" x2="1264" y2="744" stroke="var(--border)" stroke-width="1"/>
-    <g style="color:var(--muted)">
-      <g transform="translate(276,764) scale(0.75)"><use href="#i-skip-l"/></g>
-      <g transform="translate(296,764)"><use href="#i-chev-l"/></g>
-      <g transform="translate(316,764)"><use href="#i-chev-r"/></g>
-      <g transform="translate(336,764) scale(0.75)"><use href="#i-skip-r"/></g>
-    </g>
-    <text x="354" y="768" class="t-small">Limit</text>
-    <rect x="392" y="754" width="76" height="22" rx="6" fill="none" stroke="var(--border)"/>
-    <text x="430" y="769" class="mono" font-size="12" fill="var(--text)" text-anchor="middle">300</text>
-    <text x="480" y="768" class="t-small">Rows 1–5 of 5 · page 1 of 1</text>
-    <text x="1240" y="768" font-size="12.5" fill="var(--text)" text-anchor="end">New row</text>
+    <rect x="16" y="16" width="1248" height="38" fill="var(--title)"/>
+    <path class="ln" d="M16 53.5H1264"/>
+    <circle cx="36" cy="35" r="6" fill="#FF5F57"/>
+    <circle cx="56" cy="35" r="6" fill="#FEBC2E"/>
+    <circle cx="76" cy="35" r="6" fill="#28C840"/>
+    <circle cx="108" cy="35" r="4" fill="var(--violet)"/>
+    <text x="118" y="39" class="sm">Local</text>
+    <use href="#i-chev" width="24" height="24" class="ic-mu" transform="translate(153 29) scale(0.500)"/>
+    <text x="172" y="39" class="sm mu">/</text>
+    <use href="#i-db" width="24" height="24" class="ic-mu" transform="translate(186 29) scale(0.500)"/>
+    <text x="202" y="39" class="sm mu" opacity="0.8">store.sqlite</text>
+    <rect x="500.0" y="24.5" width="280" height="21" rx="6" fill="var(--bg)" stroke="var(--border)"/>
+    <use href="#i-search" width="24" height="24" class="ic" transform="translate(558.0 29) scale(0.500)"/>
+    <text x="576.0" y="39" class="sm">Search tables, tabs, actions…</text>
+    <rect x="16" y="54" width="236" height="730" fill="var(--side)"/>
+    <path class="ln" d="M251.5 54V784"/>
+    <rect x="21.5" y="58.5" width="225" height="24" rx="6" fill="var(--bg)" stroke="var(--border)"/>
+    <text x="30" y="75" class="mu">Filter tables</text>
+    <text x="25" y="104" class="xs mu">TABLES &amp; VIEWS</text>
+    <use href="#i-more" width="24" height="24" class="ic" transform="translate(226 92) scale(0.583)"/>
+    <text x="29" y="126" style="font-size:13.5px">categories</text>
+    <text x="29" y="149" style="font-size:13.5px">customers</text>
+    <text x="29" y="172" style="font-size:13.5px">order_items</text>
+    <text x="29" y="195" style="font-size:13.5px">order_totals</text>
+    <text x="216" y="195" class="xs mu">view</text>
+    <rect x="20" y="202" width="228" height="22" rx="5" fill="var(--hover)"/>
+    <text x="29" y="218" style="font-size:13.5px">orders</text>
+    <text x="29" y="241" style="font-size:13.5px">products</text>
+    <rect x="22" y="752" width="224" height="24" rx="6" fill="var(--seg)"/>
+    <rect x="24" y="754" width="73.3" height="20" rx="4" fill="var(--seg-on)"/>
+    <text x="60.7" y="768.5" class="fg" text-anchor="middle">Schema</text>
+    <text x="134.0" y="768.5" text-anchor="middle">Tools</text>
+    <text x="207.3" y="768.5" text-anchor="middle">Saved</text>
+    <rect x="252" y="54" width="1012" height="32" fill="var(--tabbar)"/>
+    <path class="ln" d="M252 85.5H1264"/>
+    <rect x="252" y="54" width="122" height="32" fill="var(--bg)"/>
+    <use href="#i-query" width="24" height="24" class="ic" transform="translate(264 64) scale(0.500)"/>
+    <circle cx="286" cy="70" r="4" fill="var(--fg)"/>
+    <text x="296" y="75" class="fg" style="font-size:13.5px">Query 1</text>
+    <use href="#i-x" width="24" height="24" class="ic" transform="translate(352 64.5) scale(0.458)"/>
+    <path class="ln" d="M374.5 54V86"/>
+    <use href="#i-table" width="24" height="24" class="ic" transform="translate(386 64) scale(0.500)"/>
+    <text x="404" y="75" style="font-size:13.5px">orders</text>
+    <use href="#i-x" width="24" height="24" class="ic" transform="translate(458 64.5) scale(0.458)"/>
+    <path class="ln" d="M480.5 54V85"/>
+    <path class="ln" d="M1186.5 54V85"/>
+    <use href="#i-plus" width="24" height="24" class="ic" transform="translate(1196 64) scale(0.500)"/>
+    <use href="#i-max" width="24" height="24" class="ic" transform="translate(1220 64) scale(0.500)"/>
+    <use href="#i-more" width="24" height="24" class="ic" transform="translate(1244 64) scale(0.500)"/>
+    <path class="ln" d="M252 118.5H1264"/>
+    <rect x="260" y="91.5" width="50" height="22" rx="5" fill="var(--primary)"/>
+    <use href="#i-play" width="24" height="24" class="ic-run" transform="translate(266 96.5) scale(0.500)"/>
+    <text x="281" y="107.5" style="font-size:14px;fill:var(--primary-fg)">Run</text>
+    <text x="322" y="107.5" style="font-size:14px">Run all queries</text>
+    <use href="#i-chev" width="24" height="24" class="ic" transform="translate(429 96.5) scale(0.500)"/>
+    <text x="456" y="107.5" style="font-size:14px">Explain</text>
+    <use href="#i-more" width="24" height="24" class="ic" transform="translate(1242 96.5) scale(0.500)"/>
+    <path class="ln" d="M252 338.5H1264"/>
+    <text x="288" y="142" class="m " text-anchor="end" style="fill:var(--ln)">1</text>
+    <text x="304" y="142" class="m fg" xml:space="preserve"><tspan class="kw">SELECT</tspan> id, customer_id, status,</text>
+    <text x="288" y="162" class="m " text-anchor="end" style="fill:var(--ln)">2</text>
+    <text x="304" y="162" class="m fg" xml:space="preserve">       total, created_at</text>
+    <text x="288" y="182" class="m " text-anchor="end" style="fill:var(--ln)">3</text>
+    <text x="304" y="182" class="m fg" xml:space="preserve"><tspan class="kw">FROM</tspan> <tspan class="ty">orders</tspan></text>
+    <text x="288" y="202" class="m " text-anchor="end" style="fill:var(--ln)">4</text>
+    <text x="304" y="202" class="m fg" xml:space="preserve"><tspan class="kw">WHERE</tspan> status &lt;&gt; <tspan class="str">'cancelled'</tspan></text>
+    <rect x="252" y="207" width="1002" height="20" fill="var(--curline)"/>
+    <text x="288" y="222" class="m fg" text-anchor="end" style="fill:var(--fg)">5</text>
+    <text x="304" y="222" class="m fg" xml:space="preserve"><tspan class="kw">ORDER BY</tspan> created_at <tspan class="ty">DESC</tspan>;</text>
+    <rect x="499.75" y="209" width="1.5" height="16" fill="var(--fg)"/>
+    <rect x="252" y="339" width="1012" height="28" fill="var(--side)"/>
+    <path class="ln" d="M252 366.5H1264"/>
+    <rect x="1144" y="343" width="114" height="20" rx="6" fill="var(--seg)"/>
+    <rect x="1146" y="345" width="60" height="16" rx="4" fill="var(--seg-on)"/>
+    <text x="1176" y="357.5" class="fg" text-anchor="middle">Results</text>
+    <text x="1232" y="357.5" text-anchor="middle">Chart</text>
+    <rect x="252" y="367" width="1012" height="26" fill="var(--head)"/>
+    <path class="ln" d="M252 392.5H1264"/>
+    <path class="ln" d="M285.5 367V392"/>
+    <text x="291" y="384.5" class="mu">id</text>
+    <use href="#i-sort" width="24" height="24" class="ic-mu" transform="translate(328 374.5) scale(0.458)"/>
+    <path class="ln" d="M343.5 367V392"/>
+    <text x="349" y="384.5" class="mu">customer_id</text>
+    <use href="#i-sort" width="24" height="24" class="ic-mu" transform="translate(426 374.5) scale(0.458)"/>
+    <path class="ln" d="M441.5 367V392"/>
+    <text x="447" y="384.5" class="mu">status</text>
+    <use href="#i-sort" width="24" height="24" class="ic-mu" transform="translate(512 374.5) scale(0.458)"/>
+    <path class="ln" d="M527.5 367V392"/>
+    <text x="533" y="384.5" class="mu">total</text>
+    <use href="#i-sort" width="24" height="24" class="ic-mu" transform="translate(576 374.5) scale(0.458)"/>
+    <path class="ln" d="M591.5 367V392"/>
+    <text x="597" y="384.5" class="mu">created_at</text>
+    <use href="#i-sort" width="24" height="24" class="ic-mu" transform="translate(732 374.5) scale(0.458)"/>
+    <path class="ln" d="M747.5 367V392"/>
+    <rect x="262.5" y="373.5" width="13" height="13" rx="3" fill="var(--violet)" stroke="var(--violet)"/>
+    <rect x="265.5" y="379" width="7" height="1.6" fill="var(--primary-fg)"/>
+    <path class="ln" d="M252 418.5H1264"/>
+    <rect x="262.5" y="399.5" width="13" height="13" rx="3" fill="var(--bg)" stroke="var(--cb)"/>
+    <text x="331" y="410.5" class="m fg" text-anchor="end">249</text>
+    <text x="429" y="410.5" class="m fg" text-anchor="end">7</text>
+    <text x="447" y="410.5" class="m fg">delivered</text>
+    <text x="533" y="410.5" class="m fg">118.52</text>
+    <text x="597" y="410.5" class="m fg">2026-12-09 15:30:08</text>
+    <rect x="252" y="419" width="1012" height="26" fill="var(--even)"/>
+    <path class="ln" d="M252 444.5H1264"/>
+    <rect x="262.5" y="425.5" width="13" height="13" rx="3" fill="var(--bg)" stroke="var(--cb)"/>
+    <text x="331" y="436.5" class="m fg" text-anchor="end">247</text>
+    <text x="429" y="436.5" class="m fg" text-anchor="end">4</text>
+    <rect x="447" y="424" width="54.8" height="16" fill="var(--edited)"/>
+    <path d="M447 439.0h54.8" stroke="var(--fg)" stroke-width="1"/>
+    <text x="447" y="436.5" class="m fg">shipped</text>
+    <text x="533" y="436.5" class="m fg">124.04</text>
+    <text x="597" y="436.5" class="m fg">2026-12-08 12:15:42</text>
+    <path class="ln" d="M252 470.5H1264"/>
+    <rect x="262.5" y="451.5" width="13" height="13" rx="3" fill="var(--bg)" stroke="var(--cb)"/>
+    <text x="331" y="462.5" class="m fg" text-anchor="end">246</text>
+    <text x="429" y="462.5" class="m fg" text-anchor="end">8</text>
+    <text x="447" y="462.5" class="m fg">delivered</text>
+    <text x="533" y="462.5" class="m fg">148.99</text>
+    <text x="597" y="462.5" class="m fg">2026-12-07 16:38:29</text>
+    <rect x="252" y="471" width="1012" height="26" fill="var(--sel)"/>
+    <path class="ln" d="M252 496.5H1264"/>
+    <rect x="262.5" y="477.5" width="13" height="13" rx="3" fill="var(--violet)" stroke="var(--violet)"/>
+    <use href="#i-check" width="24" height="24" class="ic-on" transform="translate(263.5 478.5) scale(0.458)"/>
+    <text x="331" y="488.5" class="m fg" text-anchor="end">245</text>
+    <text x="429" y="488.5" class="m fg" text-anchor="end">9</text>
+    <text x="447" y="488.5" class="m fg">delivered</text>
+    <text x="533" y="488.5" class="m fg">220.62</text>
+    <text x="597" y="488.5" class="m fg">2026-12-06 21:01:16</text>
+    <rect x="286.5" y="471.5" width="57" height="25" fill="none" stroke="var(--violet)"/>
+    <path class="ln" d="M252 522.5H1264"/>
+    <rect x="262.5" y="503.5" width="13" height="13" rx="3" fill="var(--bg)" stroke="var(--cb)"/>
+    <text x="331" y="514.5" class="m fg" text-anchor="end">243</text>
+    <text x="429" y="514.5" class="m fg" text-anchor="end">1</text>
+    <text x="447" y="514.5" class="m fg">pending</text>
+    <text x="533" y="514.5" class="m fg">204.58</text>
+    <text x="597" y="514.5" class="m fg">2026-12-05 05:46:50</text>
+    <rect x="252" y="523" width="1012" height="26" fill="var(--even)"/>
+    <path class="ln" d="M252 548.5H1264"/>
+    <rect x="262.5" y="529.5" width="13" height="13" rx="3" fill="var(--bg)" stroke="var(--cb)"/>
+    <text x="331" y="540.5" class="m fg" text-anchor="end">242</text>
+    <text x="429" y="540.5" class="m fg" text-anchor="end">9</text>
+    <text x="447" y="540.5" class="m fg">shipped</text>
+    <text x="533" y="540.5" class="m fg">74.76</text>
+    <text x="597" y="540.5" class="m fg">2026-12-04 10:09:37</text>
+    <path class="ln" d="M252 574.5H1264"/>
+    <rect x="262.5" y="555.5" width="13" height="13" rx="3" fill="var(--bg)" stroke="var(--cb)"/>
+    <text x="331" y="566.5" class="m fg" text-anchor="end">241</text>
+    <text x="429" y="566.5" class="m fg" text-anchor="end">7</text>
+    <text x="447" y="566.5" class="m fg">shipped</text>
+    <text x="533" y="566.5" class="m fg">195.85</text>
+    <text x="597" y="566.5" class="m fg">2026-12-03 14:32:24</text>
+    <rect x="252" y="575" width="1012" height="26" fill="var(--even)"/>
+    <path class="ln" d="M252 600.5H1264"/>
+    <rect x="262.5" y="581.5" width="13" height="13" rx="3" fill="var(--bg)" stroke="var(--cb)"/>
+    <text x="331" y="592.5" class="m fg" text-anchor="end">240</text>
+    <text x="429" y="592.5" class="m fg" text-anchor="end">7</text>
+    <text x="447" y="592.5" class="m fg">shipped</text>
+    <text x="533" y="592.5" class="m fg">249.83</text>
+    <text x="597" y="592.5" class="m fg">2026-12-02 18:55:11</text>
+    <path class="ln" d="M252 626.5H1264"/>
+    <rect x="262.5" y="607.5" width="13" height="13" rx="3" fill="var(--bg)" stroke="var(--cb)"/>
+    <text x="331" y="618.5" class="m fg" text-anchor="end">238</text>
+    <text x="429" y="618.5" class="m fg" text-anchor="end">6</text>
+    <text x="447" y="618.5" class="m fg">shipped</text>
+    <text x="533" y="618.5" class="m fg">214.69</text>
+    <text x="597" y="618.5" class="m fg">2026-12-01 03:40:45</text>
+    <rect x="252" y="627" width="1012" height="26" fill="var(--even)"/>
+    <path class="ln" d="M252 652.5H1264"/>
+    <rect x="262.5" y="633.5" width="13" height="13" rx="3" fill="var(--bg)" stroke="var(--cb)"/>
+    <text x="331" y="644.5" class="m fg" text-anchor="end">237</text>
+    <text x="429" y="644.5" class="m fg" text-anchor="end">10</text>
+    <text x="447" y="644.5" class="m fg">delivered</text>
+    <text x="533" y="644.5" class="m fg">15.03</text>
+    <text x="597" y="644.5" class="m fg">2026-11-30 08:03:32</text>
+    <path class="ln" d="M252 678.5H1264"/>
+    <rect x="262.5" y="659.5" width="13" height="13" rx="3" fill="var(--bg)" stroke="var(--cb)"/>
+    <text x="331" y="670.5" class="m fg" text-anchor="end">236</text>
+    <text x="429" y="670.5" class="m fg" text-anchor="end">10</text>
+    <text x="447" y="670.5" class="m fg">pending</text>
+    <text x="533" y="670.5" class="m fg">169.43</text>
+    <text x="597" y="670.5" class="m fg">2026-11-29 12:26:19</text>
+    <rect x="252" y="679" width="1012" height="26" fill="var(--even)"/>
+    <path class="ln" d="M252 704.5H1264"/>
+    <rect x="262.5" y="685.5" width="13" height="13" rx="3" fill="var(--bg)" stroke="var(--cb)"/>
+    <text x="331" y="696.5" class="m fg" text-anchor="end">235</text>
+    <text x="429" y="696.5" class="m fg" text-anchor="end">6</text>
+    <text x="447" y="696.5" class="m fg">shipped</text>
+    <text x="533" y="696.5" class="m fg">47.7</text>
+    <text x="597" y="696.5" class="m fg">2026-11-28 16:49:06</text>
+    <path class="ln" d="M252 730.5H1264"/>
+    <rect x="262.5" y="711.5" width="13" height="13" rx="3" fill="var(--bg)" stroke="var(--cb)"/>
+    <text x="331" y="722.5" class="m fg" text-anchor="end">234</text>
+    <text x="429" y="722.5" class="m fg" text-anchor="end">3</text>
+    <text x="447" y="722.5" class="m fg">shipped</text>
+    <text x="533" y="722.5" class="m fg">183.91</text>
+    <text x="597" y="722.5" class="m fg">2026-11-27 21:11:53</text>
+    <rect x="252" y="728" width="1012" height="56" fill="var(--status)"/>
+    <path class="ln" d="M252 728.5H1264"/>
+    <path class="ln" d="M252 756.5H1264"/>
+    <use href="#i-pencil" width="24" height="24" class="ic-mu" transform="translate(262 736) scale(0.500)"/>
+    <text x="282" y="746.5" style="fill:var(--warn)">1 edited row for orders</text>
+    <use href="#i-plus" width="24" height="24" class="ic" transform="translate(1136 736) scale(0.500)"/>
+    <text x="1156" y="746.5">Discard</text>
+    <rect x="1208" y="732" width="46" height="20" rx="5" fill="var(--primary)"/>
+    <text x="1231" y="746.5" text-anchor="middle" style="fill:var(--primary-fg)">Apply</text>
+    <rect x="262.5" y="763.5" width="13" height="13" rx="3" fill="var(--violet)" stroke="var(--violet)"/>
+    <use href="#i-check" width="24" height="24" class="ic-on" transform="translate(263.5 764.5) scale(0.458)"/>
+    <text x="282" y="774.5" class="fg">Limit</text>
+    <rect x="322.5" y="759.5" width="86" height="21" rx="6" fill="var(--bg)" stroke="var(--border)"/>
+    <use href="#i-minus" width="24" height="24" class="ic" transform="translate(330 764.5) scale(0.458)"/>
+    <text x="365" y="774.5" class="m fg sm" text-anchor="middle">500</text>
+    <use href="#i-plus" width="24" height="24" class="ic" transform="translate(390 764.5) scale(0.458)"/>
+    <text x="420" y="774.5" class="mu">212 rows in 3 ms</text>
+    <text x="1194" y="774.5">Export</text>
+    <use href="#i-chev" width="24" height="24" class="ic" transform="translate(1240 764.5) scale(0.458)"/>
   </g>
+  <rect x="16.5" y="16.5" width="1247" height="767" rx="11.5" fill="none" stroke="var(--border)"/>
 </svg>
