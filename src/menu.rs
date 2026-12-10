@@ -34,8 +34,8 @@ use crate::ui::query_editor::{
     RunScriptIgnoringErrors, ToggleComment,
 };
 use crate::ui::session::{
-    BackupDatabase, CancelQuery, CloseTab, Disconnect, ImportSqlDump, NewTab, NewTable, NextTab,
-    OpenConnectionInfo, OpenConsole, OpenErd, OpenFile, OpenHistory, OpenMaintenance,
+    BackupDatabase, CancelQuery, CloseTab, Disconnect, ImportCsv, ImportSqlDump, NewTab, NewTable,
+    NextTab, OpenConnectionInfo, OpenConsole, OpenErd, OpenFile, OpenHistory, OpenMaintenance,
     OpenProcessList, OpenQueryDigest, OpenServerVariables, OpenUserManagement, PreviousTab,
     QuickSwitcher, Reconnect, Refresh, SaveFile, SaveFileAs, SaveQuery, SaveQueryAs, SearchSchema,
     ToggleSidebar, UploadFile,
@@ -183,6 +183,7 @@ fn menus() -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::action("New Table…", NewTable),
             MenuItem::action("Import SQL Dump…", ImportSqlDump),
+            MenuItem::action("Import CSV…", ImportCsv),
             MenuItem::action("Back Up Database…", BackupDatabase),
             MenuItem::separator(),
             MenuItem::action("Search Schema…", SearchSchema),
@@ -271,6 +272,7 @@ mod tests {
             ("Save", TypeId::of::<SaveFile>()),
             ("Save As", TypeId::of::<SaveFileAs>()),
             ("Import SQL Dump", TypeId::of::<ImportSqlDump>()),
+            ("Import CSV", TypeId::of::<ImportCsv>()),
             ("Back Up Database", TypeId::of::<BackupDatabase>()),
             ("Close Tab", TypeId::of::<CloseTab>()),
             ("Close Connection", TypeId::of::<CloseConnection>()),

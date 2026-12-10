@@ -318,6 +318,37 @@ pub(crate) fn columns_sql(schema: &str, table: &str) -> String {
     )
 }
 
+/// A table's columns as a CSV import needs them: name, type as declared,
+/// type without its width (what a value is cast to; for a domain, the type
+/// underneath it, since an explicit cast to a domain over `varchar(3)` cuts a
+/// value to fit where assigning it would refuse), nullable?, filled in by
+/// the server when left out?, computed (and so not writable)?, primary key?
+///
+/// An identity column `GENERATED ALWAYS` refuses a value without `OVERRIDING
+/// SYSTEM VALUE`, so it counts as computed; a `BY DEFAULT` one is a default.
+pub(crate) fn import_columns_sql(schema: &str, table: &str) -> String {
+    format!(
+        "SELECT a.attname, format_type(a.atttypid, a.atttypmod), \
+         (WITH RECURSIVE under(oid, base) AS ( \
+            SELECT t.oid, t.typbasetype FROM pg_type t WHERE t.oid = a.atttypid \
+            UNION ALL \
+            SELECT t.oid, t.typbasetype FROM pg_type t JOIN under u ON t.oid = u.base \
+          ) SELECT format_type(oid, NULL) FROM under WHERE base = 0), \
+         NOT a.attnotnull, \
+         (a.atthasdef OR a.attidentity <> ''), \
+         (a.attgenerated <> '' OR a.attidentity = 'a'), \
+         COALESCE(a.attnum = ANY(i.indkey), false) \
+         FROM pg_attribute a \
+         JOIN pg_class c ON c.oid = a.attrelid \
+         JOIN pg_namespace n ON n.oid = c.relnamespace \
+         LEFT JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary \
+         WHERE n.nspname = {} AND c.relname = {} AND a.attnum > 0 AND NOT a.attisdropped \
+         ORDER BY a.attnum",
+        quote_literal(schema),
+        quote_literal(table)
+    )
+}
+
 /// One row per index: name, its columns in index order, unique?, primary key?
 pub(crate) fn indexes_sql(schema: &str, table: &str) -> String {
     format!(

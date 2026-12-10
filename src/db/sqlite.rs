@@ -127,6 +127,21 @@ pub(crate) fn columns_sql(table: &str) -> String {
     )
 }
 
+/// A table's columns as a CSV import needs them, in the same layout as
+/// `postgres::import_columns_sql`. `table_xinfo` lists generated columns
+/// too (`hidden` 2 or 3); a lone `INTEGER PRIMARY KEY` is the rowid, which
+/// SQLite fills in when it is left out.
+pub(crate) fn import_columns_sql(table: &str) -> String {
+    let table = quote_literal(table);
+    format!(
+        "SELECT name, type, type, (\"notnull\" = 0), \
+         (dflt_value IS NOT NULL OR (pk = 1 AND upper(type) = 'INTEGER' \
+           AND (SELECT count(*) FROM pragma_table_info({table}) WHERE pk > 0) = 1)), \
+         (hidden IN (2, 3)), (pk > 0) \
+         FROM pragma_table_xinfo({table}) ORDER BY cid"
+    )
+}
+
 /// One row per index: name, its columns in index order, unique?, primary key?
 ///
 /// `pragma_index_info` already returns a column's rows in index order, so

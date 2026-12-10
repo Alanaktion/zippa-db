@@ -585,7 +585,11 @@ impl Session {
     /// The open data tab for `object`, if it has one — the lookup
     /// [`Self::open_object_filtered`] and [`Self::restore_table_filters`]
     /// both need once the tab is open.
-    fn table_view_of(&self, object: &DatabaseObject, cx: &App) -> Option<Entity<TableView>> {
+    pub(super) fn table_view_of(
+        &self,
+        object: &DatabaseObject,
+        cx: &App,
+    ) -> Option<Entity<TableView>> {
         self.panels
             .iter()
             .find(|panel| {

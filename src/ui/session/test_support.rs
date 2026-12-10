@@ -12,6 +12,7 @@ use crate::db::DatabaseObject;
 use crate::ui::connection_info::ConnectionInfoView;
 use crate::ui::console::ConsoleView;
 use crate::ui::create_database_dialog::CreateDatabaseView;
+use crate::ui::csv_import::CsvImportView;
 use crate::ui::data_grid::DataGrid;
 use crate::ui::erd::ErdView;
 use crate::ui::history::HistoryView;
@@ -717,6 +718,12 @@ impl Session {
     #[cfg(test)]
     pub(crate) fn panel_for_test(&self, index: usize) -> Entity<SessionPanel> {
         self.panels[index].clone()
+    }
+
+    /// The CSV import dialog, if one is open in this session.
+    #[cfg(test)]
+    pub(crate) fn csv_import_view_for_test(&self) -> Option<Entity<CsvImportView>> {
+        self.csv_import.clone()
     }
 
     /// The import dialog, if one is open in this session.

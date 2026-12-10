@@ -947,6 +947,7 @@ impl Session {
         // An import or a backup in flight is the other long-running thing a
         // session owns, so the same key gives up on it.
         self.cancel_import(cx);
+        self.cancel_csv_import(cx);
         self.cancel_backup(cx);
         if let Some(panel) = self.active_panel() {
             panel.update(cx, |panel, cx| {

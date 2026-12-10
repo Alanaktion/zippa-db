@@ -297,6 +297,31 @@ pub(crate) fn columns_sql(table: &str) -> String {
     )
 }
 
+/// A table's columns as a CSV import needs them, in the same layout as
+/// `postgres::import_columns_sql` (the cast type is the declared one: MySQL
+/// casts nothing on the way in).
+pub(crate) fn import_columns_sql(table: &str) -> String {
+    format!(
+        "SELECT column_name, column_type, column_type, (is_nullable = 'YES'), \
+         (column_default IS NOT NULL OR extra LIKE '%auto_increment%'), \
+         (COALESCE(generation_expression, '') <> ''), (column_key = 'PRI') \
+         FROM information_schema.columns \
+         WHERE table_schema = DATABASE() AND table_name = {} \
+         ORDER BY ordinal_position",
+        quote_literal_for(Engine::MySql, table)
+    )
+}
+
+/// The storage engine of a table, to tell whether a rollback undoes a write
+/// to it (MyISAM ignores one).
+pub(crate) fn storage_engine_sql(table: &str) -> String {
+    format!(
+        "SELECT engine FROM information_schema.tables \
+         WHERE table_schema = DATABASE() AND table_name = {}",
+        quote_literal_for(Engine::MySql, table)
+    )
+}
+
 /// One row per index: name, its columns in index order, unique?, primary key?
 /// (`PRIMARY` is MySQL's fixed name for the primary key's own index.)
 pub(crate) fn indexes_sql(table: &str) -> String {

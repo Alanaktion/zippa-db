@@ -7,5 +7,5 @@ A plan is removed once its work ships; the code and the architecture notes in
 
 Where a plan builds on the SQL dump import, that is `src/db/import/` and
 `src/ui/import_dialog.rs`: `Connection::import_dump` holds one dedicated
-connection for the whole run, which is the pattern the pinned-connection and
-CSV import plans reuse.
+connection for the whole run, which is the pattern the pinned-connection work and
+the CSV import (`src/db/import/table.rs`) reuse.

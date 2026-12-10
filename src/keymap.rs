@@ -13,6 +13,7 @@ use crate::app::{
 use crate::diagnostics::CopyDiagnostics;
 use crate::ui::agents::{ApproveWrite, RejectWrite, ToggleAgents};
 use crate::ui::create_database_dialog::CloseCreateDatabase;
+use crate::ui::csv_import::CloseCsvImport;
 use crate::ui::data_grid::{
     ClearRowSelection, CopyValue, CopyWithHeaders, ExtendSelectionDown, ExtendSelectionUp,
     SelectAllRows, ToggleRow, ViewCell,
@@ -25,8 +26,8 @@ use crate::ui::query_editor::{
 };
 use crate::ui::session::dashboard::CloseWidgetDialog;
 use crate::ui::session::{
-    CancelQuery, CloseTab, ImportSqlDump, NewTab, NextTab, OpenConnectionInfo, OpenConsole,
-    OpenErd, OpenFile, OpenHistory, OpenMaintenance, OpenProcessList, OpenQueryDigest,
+    CancelQuery, CloseTab, ImportCsv, ImportSqlDump, NewTab, NextTab, OpenConnectionInfo,
+    OpenConsole, OpenErd, OpenFile, OpenHistory, OpenMaintenance, OpenProcessList, OpenQueryDigest,
     OpenServerVariables, OpenUserManagement, PreviousTab, QuickSwitcher, Reconnect, Refresh,
     SaveFile, SaveFileAs, SaveQuery, SearchSchema, ToggleSidebar, UploadFile,
 };
@@ -246,9 +247,11 @@ pub fn bind(cx: &mut App) {
         // Import a SQL dump into the connection. The table view binds the same
         // key for "add a row", which wins while its grid has focus.
         key(cx, "secondary-shift-i", ImportSqlDump, Some("Session")),
+        key(cx, "secondary-alt-i", ImportCsv, Some("Session")),
         // Giving up on the import dialog: its own `keyboard` handling is off so
         // that `enter` cannot dismiss it, which leaves `escape` to this.
         key(cx, "escape", CloseImport, Some("ImportDialog")),
+        key(cx, "escape", CloseCsvImport, Some("CsvImportDialog")),
         // The same for the other dialogs that turn their own keys off: each
         // binds `escape` on its body, which the text box inside it passes
         // the key on to.

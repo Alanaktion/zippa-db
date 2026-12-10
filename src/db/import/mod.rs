@@ -1,4 +1,9 @@
-//! Importing a SQL dump into a database.
+//! Importing a SQL dump into a database, or a CSV file into a table.
+//!
+//! A CSV import has modules of its own — [`delimited`] reads the file,
+//! [`infer`] guesses types, [`mapping`] decides which field goes where and
+//! writes the SQL, and [`table`] runs it — and shares the reader, the error
+//! policy, and the dedicated-connection shape with the dump import below.
 //!
 //! A dump is read as a stream, split into statements, and run one at a time on
 //! a single dedicated connection so that the session state a dump sets up —
@@ -19,8 +24,12 @@
 //! connection, and a dump is never read further ahead than the server keeps
 //! up with.
 
+pub mod delimited;
+pub mod infer;
+pub mod mapping;
 pub(crate) mod reader;
 pub(crate) mod splitter;
+pub mod table;
 
 pub use reader::Compression;
 
