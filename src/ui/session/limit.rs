@@ -13,7 +13,7 @@ use gpui_kit::component::input::{
 };
 use gpui_kit::component::{Disableable, Sizable, h_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, Entity, Window, div, px};
+use gpui_kit::{App, Context, Entity, Window, div, rems};
 
 use crate::settings::{self, Settings};
 
@@ -240,7 +240,7 @@ impl SessionPanel {
                         })),
                 )
                 .child(
-                    div().w(px(88.)).child(
+                    div().w(rems(5.5)).child(
                         NumberInput::new(&limit.input)
                             .xsmall()
                             .accessibility_label("Row limit")

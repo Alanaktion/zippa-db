@@ -854,6 +854,7 @@ impl Render for QueryEditor {
                     })
                     // Refines over the editor's own monospace default.
                     .font_family(settings::editor_font(cx))
+                    .text_size(settings::editor_font_size(cx))
                     // The built-in menu is replaced wholesale, so the
                     // standard items are rebuilt here with the format
                     // command leading them.

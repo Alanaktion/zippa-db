@@ -12,7 +12,7 @@ use gpui_kit::{Context, Focusable, KeyDownEvent, Keystroke, Window};
 
 use crate::db::query::Cell;
 
-use super::{DataGrid, GridEdit, Pasted};
+use super::{DataGrid, Pasted};
 
 /// What a paste did, counted for the owner's status line.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -183,7 +183,7 @@ impl DataGrid {
             cx.notify();
         });
         if outcome.staged > 0 {
-            cx.emit(GridEdit::Staged);
+            self.note_staged(cx);
         }
         outcome
     }

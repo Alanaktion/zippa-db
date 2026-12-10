@@ -9,7 +9,7 @@ use crate::db::query::Cell;
 
 use super::delegate::ResultDelegate;
 
-use super::{DataGrid, GridEdit, GridNavigate};
+use super::{DataGrid, GridNavigate};
 
 impl DataGrid {
     /// Put the keyboard focus on the grid, the way clicking a cell does.
@@ -24,6 +24,11 @@ impl DataGrid {
 
     pub(crate) fn editing_for_test(&self, cx: &App) -> Option<(usize, usize)> {
         self.table.read(cx).delegate().editing
+    }
+
+    /// The grid's text size, zoom included.
+    pub(crate) fn text_size_for_test(&self, cx: &App) -> Pixels {
+        self.table.read(cx).delegate().text_size
     }
 
     pub(crate) fn editable_for_test(&self, cx: &App) -> bool {
@@ -105,7 +110,7 @@ impl DataGrid {
             table.delegate_mut().discard_draft(draft);
             table.refresh(cx);
         });
-        cx.emit(GridEdit::Staged);
+        self.note_staged(cx);
     }
 
     /// How many rows the grid is showing, drafts included.

@@ -203,6 +203,7 @@ impl Dedicated {
                             .execute(&mut **connection)
                             .await?;
                         Ok(QueryResult {
+                            sources: Vec::new(),
                             columns: Vec::new(),
                             column_types: Vec::new(),
                             rows: Vec::new(),

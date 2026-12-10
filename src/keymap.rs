@@ -3,11 +3,12 @@
 //! GPUI resolves `secondary` per platform: Cmd on macOS, Ctrl on Linux and
 //! Windows. Every shortcut here uses it so the app matches the OS it runs on.
 
-use gpui_kit::base::input::Paste;
+use gpui_kit::base::input::{Paste, Redo, Undo};
 use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, NoAction};
 
 use crate::app::{
-    CloseConnection, NewConnection, NextConnection, OpenSqliteFile, PreviousConnection,
+    CloseConnection, MoveConnectionLeft, MoveConnectionRight, NewConnection, NextConnection,
+    OpenSqliteFile, PreviousConnection,
 };
 use crate::diagnostics::CopyDiagnostics;
 use crate::ui::agents::{ApproveWrite, RejectWrite, ToggleAgents};
@@ -29,7 +30,7 @@ use crate::ui::session::{
     OpenServerVariables, OpenUserManagement, PreviousTab, QuickSwitcher, Reconnect, Refresh,
     SaveFile, SaveFileAs, SaveQuery, SearchSchema, ToggleSidebar, UploadFile,
 };
-use crate::ui::settings_window::{CloseSettings, OpenSettings};
+use crate::ui::settings_window::{CloseSettings, OpenSettings, ResetZoom, ZoomIn, ZoomOut};
 use crate::ui::shortcuts_dialog::ShowShortcuts;
 use crate::ui::table_view::{
     ApplyEdits, CancelEdit, DeleteRows, DiscardEdits, EditCell, FirstPage, InsertRow, LastPage,
@@ -368,6 +369,20 @@ pub fn bind(cx: &mut App) {
             PreviousConnection,
             Some("Workspace"),
         ),
+        // Moving the connection tab itself, the browser's keys for moving a
+        // tab; a tab can also be dragged along the bar.
+        key(
+            cx,
+            "ctrl-shift-pageup",
+            MoveConnectionLeft,
+            Some("Workspace"),
+        ),
+        key(
+            cx,
+            "ctrl-shift-pagedown",
+            MoveConnectionRight,
+            Some("Workspace"),
+        ),
         // The editor's own `Input` context leaves these free, so binding them
         // at the session — which owns the tabs and their files — is enough.
         key(cx, "secondary-o", OpenFile, Some("Session")),
@@ -403,12 +418,11 @@ pub fn bind(cx: &mut App) {
         key(cx, "secondary-alt-[", FirstPage, Some("TableView")),
         key(cx, "secondary-alt-]", LastPage, Some("TableView")),
         // The table binds the arrows, tab, and escape for its own selection
-        // but leaves `enter` free, so that opens the editor. Both are scoped
-        // under the table view, leaving query results read-only.
+        // but leaves `enter` free, so that opens the editor. A query tab's
+        // result binds the same keys under its own context, below.
         key(cx, "enter", EditCell, Some("TableView > DataTable")),
         // The text boxes' own paste, bound on a table's rows too: there it
-        // stages the clipboard into the cells from the selected one on. A
-        // query result is read-only and leaves it alone.
+        // stages the clipboard into the cells from the selected one on.
         key(cx, "secondary-v", Paste, Some("TableView > DataTable")),
         key(
             cx,
@@ -438,6 +452,57 @@ pub fn bind(cx: &mut App) {
             RestoreRows,
             Some("TableView > DataTable"),
         ),
+        // A query tab's result takes the same editing keys as a table tab
+        // once its rows map back to a table's; until then the grid refuses
+        // them itself, so they are bound whatever the result is.
+        key(cx, "secondary-s", ApplyEdits, Some("ResultEdits")),
+        key(
+            cx,
+            "secondary-s",
+            ApplyEdits,
+            Some("ResultEdits > DataTable > Input"),
+        ),
+        key(cx, "secondary-alt-z", DiscardEdits, Some("ResultEdits")),
+        key(cx, "enter", EditCell, Some("ResultEdits > DataTable")),
+        key(cx, "secondary-v", Paste, Some("ResultEdits > DataTable")),
+        key(
+            cx,
+            "secondary-shift-n",
+            SetNull,
+            Some("ResultEdits > DataTable"),
+        ),
+        key(
+            cx,
+            "secondary-shift-i",
+            InsertRow,
+            Some("ResultEdits > DataTable"),
+        ),
+        key(
+            cx,
+            "secondary-backspace",
+            DeleteRows,
+            Some("ResultEdits > DataTable"),
+        ),
+        key(
+            cx,
+            "secondary-shift-backspace",
+            RestoreRows,
+            Some("ResultEdits > DataTable"),
+        ),
+        key(
+            cx,
+            "escape",
+            CancelEdit,
+            Some("ResultEdits > DataTable > Input"),
+        ),
+        // Undo and redo take back staged changes — typed cells, new rows,
+        // deletions — on any grid that takes them, with the keys a text box
+        // uses for its own. A cell editor's input is the deeper context, so
+        // while one is open the keys undo its typing instead.
+        key(cx, "secondary-z", Undo, Some("DataGrid > DataTable")),
+        key(cx, "secondary-shift-z", Redo, Some("DataGrid > DataTable")),
+        #[cfg(not(target_os = "macos"))]
+        key(cx, "ctrl-y", Redo, Some("DataGrid > DataTable")),
         // Looking at a whole value works on any grid, so these are bound on
         // the grid rather than on the table view. So does copying one, picking
         // rows out, and everything else about reading a result — a query tab's
@@ -502,6 +567,12 @@ pub fn bind(cx: &mut App) {
         // No context: the settings belong to the app, not to a screen, and the
         // handler for it is registered on the app itself.
         key(cx, "secondary-,", OpenSettings, None),
+        // Zoom is a setting too, scaling every window at once. `=` is the
+        // unshifted `+`, so both answer, as in a browser.
+        key(cx, "secondary-=", ZoomIn, None),
+        key(cx, "secondary-+", ZoomIn, None),
+        key(cx, "secondary--", ZoomOut, None),
+        key(cx, "secondary-0", ResetZoom, None),
         // Literally Ctrl on every OS, including macOS, where Cmd+/ is left to
         // whatever the focused control does with it.
         key(cx, "ctrl-/", ShowShortcuts, None),

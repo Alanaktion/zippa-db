@@ -28,6 +28,34 @@ impl QueryMessage {
     }
 }
 
+/// Where one result column's values came from, as the driver reports it.
+///
+/// What lets a query result be written back: a column read straight from a
+/// table names that table and its own column there, whatever the `AS` alias
+/// the statement gave it. Anything else — an expression, an aggregate, a
+/// column the driver could not trace — is [`ColumnSource::Expression`] or
+/// [`ColumnSource::Unknown`] and is never written to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ColumnSource {
+    /// The driver gave no answer.
+    #[default]
+    Unknown,
+    /// Computed, or otherwise not one table's column.
+    Expression,
+    /// A table's own column. `schema` is the database (MySQL), the
+    /// attached database (SQLite), or the schema (Postgres, once resolved),
+    /// as the driver spells it; `None` when it named none.
+    Table {
+        schema: Option<String>,
+        table: String,
+        column: String,
+    },
+    /// Postgres names a column's table by catalog numbers only — the
+    /// relation's oid and the column's attribute number — which
+    /// [`crate::db::Connection::edit_target`] looks up.
+    Relation { oid: u32, attnum: i16 },
+}
+
 /// The outcome of running one statement.
 #[derive(Debug, Clone, Default)]
 pub struct QueryResult {
@@ -36,6 +64,10 @@ pub struct QueryResult {
     /// generated writes can cast their parameters, and so the grid knows which
     /// cells hold values it could not read back.
     pub column_types: Vec<String>,
+    /// Where each column came from, at the same index, when the driver
+    /// said; empty for a result built by hand (a server tool's, a script's
+    /// failure list), which is never written back.
+    pub sources: Vec<ColumnSource>,
     pub rows: Vec<Vec<Cell>>,
     pub elapsed: Duration,
     /// Rows the statement changed, when the server said. A `select` reports

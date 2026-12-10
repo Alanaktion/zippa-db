@@ -213,3 +213,48 @@ fn pinning_the_appearance_overrides_the_system(cx: &mut TestAppContext) {
         "back on auto, the system decides"
     );
 }
+
+#[gpui_kit::test]
+fn the_zoom_keys_scale_the_ui_and_the_grid_and_reset(cx: &mut TestAppContext) {
+    let (_database, handle, view) = table_view(cx);
+    cx.update(|cx| {
+        cx.set_global(Settings::default());
+        crate::keymap::bind(cx);
+        settings_window::init(cx);
+    });
+    let base = cx.update(|cx| Theme::global(cx).font_size);
+    let grid = view.update(cx, |view, _| view.grid_for_test());
+    let grid_size =
+        |cx: &mut TestAppContext| grid.update(cx, |grid, cx| grid.text_size_for_test(cx));
+    assert_eq!(grid_size(cx), px(12.), "the grid starts at its old text_xs");
+
+    let press = |cx: &mut TestAppContext, keys: &str| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+            window.press(keys, cx);
+        })
+        .unwrap();
+    };
+
+    press(cx, "secondary-=");
+    press(cx, "secondary-=");
+    assert_eq!(cx.update(|cx| Settings::global(cx).zoom), 125);
+    assert_eq!(cx.update(|cx| Theme::global(cx).font_size), base * 1.25);
+    assert_eq!(grid_size(cx), px(15.), "the grid's text follows the zoom");
+
+    press(cx, "secondary--");
+    assert_eq!(cx.update(|cx| Settings::global(cx).zoom), 110);
+
+    press(cx, "secondary-0");
+    assert_eq!(cx.update(|cx| Settings::global(cx).zoom), 100);
+    assert_eq!(cx.update(|cx| Theme::global(cx).font_size), base);
+    assert_eq!(grid_size(cx), px(12.));
+
+    // A size of its own, apart from the zoom, and the editor's stays put.
+    cx.update(|cx| settings::update(cx, |settings| settings.grid_font_size = 16));
+    assert_eq!(grid_size(cx), px(16.));
+    assert_eq!(
+        cx.update(|cx| settings::editor_font_size(cx)),
+        px(f32::from(settings::DEFAULT_EDITOR_FONT_SIZE))
+    );
+}

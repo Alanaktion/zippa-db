@@ -31,6 +31,9 @@ const GROUPS: &[Group] = &[
             ("Search the schema", &["secondary-shift-o"]),
             ("Show or hide the sidebar", &["secondary-b"]),
             ("Settings", &["secondary-,"]),
+            ("Zoom in", &["secondary-="]),
+            ("Zoom out", &["secondary--"]),
+            ("Actual size", &["secondary-0"]),
             ("Copy diagnostics", &["secondary-shift-/"]),
             (
                 "Close the settings window",
@@ -45,6 +48,8 @@ const GROUPS: &[Group] = &[
             ("Close the active connection", &["secondary-shift-w"]),
             ("Next connection", &["secondary-shift-]"]),
             ("Previous connection", &["secondary-shift-["]),
+            ("Move the connection tab left", &["ctrl-shift-pageup"]),
+            ("Move the connection tab right", &["ctrl-shift-pagedown"]),
             ("Connect from the connection editor", &["secondary-enter"]),
         ],
     },

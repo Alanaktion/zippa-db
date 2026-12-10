@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Either;
 use sqlx::{
     AssertSqlSafe, Column, ColumnIndex, Database, Decode, Encode, Executor, IntoArguments, Row,
-    SqlSafeStr, Type, TypeInfo,
+    SqlSafeStr, Type, TypeInfo, postgres::PgColumn,
 };
 
 use super::catalog::{Catalog, CatalogEntry, CatalogKind, MAX_ENTRIES};
@@ -25,9 +25,10 @@ use super::dedicated::Dedicated;
 use super::erd::{ErdColumn, ErdRelation, ErdTable};
 use super::import::{self, Dialect, ImportProgress, ImportRequest, ImportSummary};
 use super::plan::{self, Explained, Plan};
-use super::query::{Cell, QueryMessage, QueryResult};
+use super::query::{Cell, ColumnSource, QueryMessage, QueryResult};
 use super::query_log::{LoggedQuery, QueryLog, QueryOutcome, QuerySource};
 use super::remote::{RemoteFile, Upload};
+use super::result_edit::{self, Editability};
 use super::tunnel::Tunnel;
 use super::{erd, health, mysql, postgres, quote_identifier, quote_literal, sqlite, statement};
 
@@ -1239,6 +1240,121 @@ impl Connection {
         })
     }
 
+    /// Whether the result `sql` returned — its columns read from `sources` —
+    /// can be written back, and to which table (see [`super::result_edit`]).
+    ///
+    /// Asks the catalog on the pool, not the tab's own connection: it is
+    /// about tables, which the pool sees the same, and the tab may be busy
+    /// with its next run by the time this lands. A failure to ask answers
+    /// read-only with the reason, never an error: a result that cannot be
+    /// edited is still a result.
+    pub async fn edit_target(&self, sql: &str, sources: &[ColumnSource]) -> Editability {
+        if self.config.safety.is_read_only() {
+            return Editability::ReadOnly("this connection is read-only".into());
+        }
+        if let Some(reason) = statement::edit_blocker(sql, self.config.engine) {
+            return Editability::ReadOnly(reason);
+        }
+        if sources.is_empty() {
+            return Editability::ReadOnly(
+                "the driver did not say where its columns came from".into(),
+            );
+        }
+
+        let sources = match self.resolve_sources(sources).await {
+            Ok(sources) => sources,
+            Err(error) => {
+                return Editability::ReadOnly(format!(
+                    "where its columns came from could not be read ({})",
+                    health::describe(&error)
+                ));
+            }
+        };
+
+        let mut keys = HashMap::new();
+        for table in result_edit::tables(&sources) {
+            let key = self.result_table_key(&table).await;
+            keys.insert(table, key);
+        }
+        let references = statement::table_references(sql, self.config.engine);
+        result_edit::plan(&sources, &keys, &references)
+    }
+
+    /// `sources` with Postgres' catalog numbers turned into names.
+    async fn resolve_sources(&self, sources: &[ColumnSource]) -> Result<Vec<ColumnSource>> {
+        let oids: Vec<String> = sources
+            .iter()
+            .filter_map(|source| match source {
+                ColumnSource::Relation { oid, .. } => Some(oid.to_string()),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if oids.is_empty() {
+            return Ok(sources.to_vec());
+        }
+
+        let result = self
+            .run_query(&postgres::relation_columns_sql(&oids))
+            .await?;
+        let mut names: HashMap<(u32, i16), (String, String, String)> = HashMap::new();
+        for row in &result.rows {
+            let field = |index: usize| row.get(index).cloned().flatten().unwrap_or_default();
+            let (Ok(oid), Ok(attnum)) = (field(0).parse::<u32>(), field(1).parse::<i16>()) else {
+                continue;
+            };
+            names.insert((oid, attnum), (field(2), field(3), field(4)));
+        }
+        Ok(sources
+            .iter()
+            .map(|source| match source {
+                ColumnSource::Relation { oid, attnum } => match names.get(&(*oid, *attnum)) {
+                    Some((schema, table, column)) => ColumnSource::Table {
+                        schema: Some(schema.clone()),
+                        table: table.clone(),
+                        column: column.clone(),
+                    },
+                    None => ColumnSource::Unknown,
+                },
+                other => other.clone(),
+            })
+            .collect())
+    }
+
+    /// The primary key of a table a result column came from.
+    async fn result_table_key(&self, table: &result_edit::TableRef) -> result_edit::KeyLookup {
+        let (schema, name) = table;
+        let shown = match schema {
+            Some(schema) => format!("{schema}.{name}"),
+            None => name.clone(),
+        };
+        let sql = match (self.config.engine, schema) {
+            (Engine::Postgres, schema) => {
+                postgres::primary_key_sql(schema.as_deref().unwrap_or("public"), name)
+            }
+            (Engine::MySql, schema) => mysql::primary_key_in_sql(schema.as_deref(), name),
+            (Engine::Sqlite, None) => sqlite::primary_key_sql(name),
+            (Engine::Sqlite, Some(schema)) if schema.eq_ignore_ascii_case("main") => {
+                sqlite::primary_key_sql(name)
+            }
+            // The pool cannot see a database (or `temp` table) the tab
+            // attached on its own connection, so its tables are not offered.
+            (Engine::Sqlite, Some(_)) => {
+                return Err(format!("{shown} is in an attached database"));
+            }
+        };
+        let result = self
+            .run_query(&sql)
+            .await
+            .map_err(|_| format!("the primary key of {shown} could not be read"))?;
+        Ok(result
+            .rows
+            .iter()
+            .filter_map(|row| row.first().cloned().flatten())
+            .collect())
+    }
+
     /// The server's own estimate of how many rows `object` holds, without
     /// counting them: Postgres' `pg_class.reltuples`, MySQL's
     /// `information_schema.tables.table_rows`. `None` where there is no
@@ -1528,11 +1644,19 @@ where
         _ => Vec::new(),
     };
 
-    let (columns, column_types): (Vec<String>, Vec<String>) = match rows.first() {
-        Some(row) => describe_columns(row.columns()),
+    let ((columns, column_types), sources) = match rows.first() {
+        Some(row) => (
+            describe_columns(row.columns()),
+            describe_sources(row.columns()),
+        ),
         None => Executor::describe(&mut *connection, statement)
             .await
-            .map(|described| describe_columns(described.columns()))
+            .map(|described| {
+                (
+                    describe_columns(described.columns()),
+                    describe_sources(described.columns()),
+                )
+            })
             .unwrap_or_default(),
     };
 
@@ -1544,6 +1668,7 @@ where
     Ok(QueryResult {
         columns,
         column_types,
+        sources,
         rows,
         elapsed,
         affected,
@@ -1652,11 +1777,19 @@ where
     drop(results);
     let elapsed = started.elapsed();
 
-    let (columns, column_types): (Vec<String>, Vec<String>) = match rows.first() {
-        Some(row) => describe_columns(row.columns()),
+    let ((columns, column_types), sources) = match rows.first() {
+        Some(row) => (
+            describe_columns(row.columns()),
+            describe_sources(row.columns()),
+        ),
         None => Executor::describe(pool, statement)
             .await
-            .map(|described| describe_columns(described.columns()))
+            .map(|described| {
+                (
+                    describe_columns(described.columns()),
+                    describe_sources(described.columns()),
+                )
+            })
             .unwrap_or_default(),
     };
 
@@ -1668,6 +1801,7 @@ where
     Ok(QueryResult {
         columns,
         column_types,
+        sources,
         rows,
         elapsed,
         affected,
@@ -1774,6 +1908,43 @@ pub(crate) fn query_outcome(result: &QueryResult) -> QueryOutcome {
     } else {
         QueryOutcome::Rows(result.row_count())
     }
+}
+
+/// Where each of a driver's columns came from.
+///
+/// Every engine but Postgres answers through sqlx's own [`Column::origin`].
+/// Postgres reports a column's table by oid and attribute number, which
+/// sqlx turns into a name only for `describe`; those numbers are kept
+/// instead, and resolved when someone asks to edit the result.
+fn describe_sources<C: Column>(columns: &[C]) -> Vec<ColumnSource> {
+    columns
+        .iter()
+        .map(|column| {
+            if let Some(column) = (column as &dyn std::any::Any).downcast_ref::<PgColumn>() {
+                return match (column.relation_id(), column.relation_attribute_no()) {
+                    (Some(oid), Some(attnum)) if oid.0 != 0 && attnum > 0 => {
+                        ColumnSource::Relation { oid: oid.0, attnum }
+                    }
+                    _ => ColumnSource::Expression,
+                };
+            }
+            match column.origin() {
+                sqlx::ColumnOrigin::Table(origin) => {
+                    let (schema, table) = match origin.table.split_once('.') {
+                        Some((schema, table)) => (Some(schema.to_string()), table.to_string()),
+                        None => (None, origin.table.to_string()),
+                    };
+                    ColumnSource::Table {
+                        schema,
+                        table,
+                        column: origin.name.to_string(),
+                    }
+                }
+                sqlx::ColumnOrigin::Expression => ColumnSource::Expression,
+                sqlx::ColumnOrigin::Unknown => ColumnSource::Unknown,
+            }
+        })
+        .collect()
 }
 
 /// Split a driver's columns into their names and their type names.

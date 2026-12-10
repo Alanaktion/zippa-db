@@ -252,6 +252,23 @@ pub(crate) fn primary_key_sql(schema: &str, table: &str) -> String {
     )
 }
 
+/// The schema, table, and column name behind each `(oid, attnum)` a result
+/// column was read from, for the tables in `oids` (decimal oids, as the
+/// driver reported them). Only plain and partitioned tables answer: a column
+/// traced to anything else — a view, say — stays unnamed, and read-only.
+pub(crate) fn relation_columns_sql(oids: &[String]) -> String {
+    format!(
+        "SELECT a.attrelid::oid::int8::text, a.attnum::int4::text, n.nspname::text, \
+         c.relname::text, a.attname::text \
+         FROM pg_catalog.pg_attribute a \
+         JOIN pg_catalog.pg_class c ON c.oid = a.attrelid \
+         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+         WHERE a.attrelid IN ({}) AND a.attnum > 0 AND NOT a.attisdropped \
+         AND c.relkind IN ('r', 'p')",
+        oids.join(", ")
+    )
+}
+
 /// The planner's row estimate for a table, as of its last `ANALYZE`:
 /// `-1` for a table never analyzed, `0` for a view. A table with
 /// inheritance children or partitions answers no row: its own `reltuples`
