@@ -228,3 +228,71 @@ async fn an_upload_snapshot_leaves_out_an_open_transaction() {
         }
     }
 }
+
+#[tokio::test]
+async fn sqlite_traces_a_result_back_to_its_table() {
+    use crate::db::query::ColumnSource;
+    use crate::db::result_edit::Editability;
+
+    let database = TempDatabase::new().await;
+    let connection = Connection::open(database.config(), None)
+        .await
+        .expect("could not open the test database");
+
+    let sql = "select id, name as label, upper(name) from items";
+    let result = connection.run_query(sql).await.unwrap();
+    assert_eq!(
+        result.sources[1],
+        ColumnSource::Table {
+            schema: None,
+            table: "items".into(),
+            column: "name".into(),
+        },
+        "the alias is the result's name; the source is the table's"
+    );
+    assert_eq!(result.sources[2], ColumnSource::Expression);
+
+    match connection.edit_target(sql, &result.sources).await {
+        Editability::Editable(target) => {
+            assert_eq!(target.table, "items");
+            assert_eq!(target.key, vec![0]);
+            assert_eq!(target.columns[2], None);
+        }
+        Editability::ReadOnly(reason) => panic!("read-only: {reason}"),
+    }
+
+    // A view that groups its table reports the table's own columns: the
+    // statement naming only the view is what keeps it read-only.
+    connection
+        .execute(
+            "create view item_totals as select id, name, count(*) as n from items group by id",
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+    let sql = "select id, name from item_totals";
+    let result = connection.run_query(sql).await.unwrap();
+    match connection.edit_target(sql, &result.sources).await {
+        Editability::ReadOnly(reason) => assert!(reason.contains("through a view"), "{reason}"),
+        Editability::Editable(target) => panic!("editable: {target:?}"),
+    }
+
+    // An aliased self-join reports the same table for every column.
+    let sql = "select a.name, b.id from items a join items b on b.id = a.id";
+    let result = connection.run_query(sql).await.unwrap();
+    match connection.edit_target(sql, &result.sources).await {
+        Editability::ReadOnly(reason) => assert!(reason.contains("more than once"), "{reason}"),
+        Editability::Editable(target) => panic!("editable: {target:?}"),
+    }
+
+    // A view's columns trace back to its table, but the view's own rows
+    // still need the key in the result.
+    let sql = "select name from named_items";
+    let result = connection.run_query(sql).await.unwrap();
+    assert!(matches!(
+        connection.edit_target(sql, &result.sources).await,
+        Editability::ReadOnly(_)
+    ));
+
+    connection.close().await;
+}

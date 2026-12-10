@@ -133,6 +133,7 @@ mod tests {
 
     fn result(rows: usize, columns: usize, affected: Option<u64>) -> QueryResult {
         QueryResult {
+            sources: Vec::new(),
             columns: (0..columns).map(|i| format!("c{i}")).collect(),
             column_types: vec!["TEXT".into(); columns],
             rows: vec![vec![Some("x".into()); columns]; rows],
