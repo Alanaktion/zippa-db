@@ -82,6 +82,9 @@ pub(crate) struct ResultEdits {
     /// The tab's connection the shown result was read on, which its writes
     /// go to. `None` for a result no run produced (a plan's rows).
     pinned: Option<PinnedConnection>,
+    /// Which of `pinned`'s sessions the shown result was read on; a write
+    /// is refused on any other ([`PinnedConnection::write_rows`]).
+    read_on: u64,
     /// The shown result as last read or written, kept to address rows by
     /// their key and to hand the panel back once a write changes it.
     result: QueryResult,
@@ -110,6 +113,7 @@ impl ResultEdits {
         Self {
             grid,
             pinned: None,
+            read_on: 0,
             result: QueryResult::default(),
             state: EditState::None,
             shown: 0,
@@ -160,6 +164,7 @@ impl ResultEdits {
         self.confirming = None;
         self.notice = None;
         self.error = None;
+        self.read_on = pinned.as_ref().map_or(0, PinnedConnection::session_number);
         self.pinned = pinned;
         self.result = result.clone();
         self.grid.update(cx, |grid, cx| {
@@ -522,9 +527,10 @@ impl ResultEdits {
         cx.notify();
 
         let statements = write.statements.clone();
+        let read_on = self.read_on;
         let shown = self.shown;
-        let task =
-            runtime::spawn(async move { pinned.write_rows(statements).await }).abort_on_drop();
+        let task = runtime::spawn(async move { pinned.write_rows(statements, read_on).await })
+            .abort_on_drop();
         self.writing = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             this.update(cx, |this, cx| {

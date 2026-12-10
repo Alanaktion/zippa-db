@@ -331,6 +331,66 @@ async fn a_sqlite_connection_has_nothing_to_ping() {
     assert_eq!(pinned.keepalive().await, PinnedKeepalive::Skipped);
 }
 
+/// Rows read on a session the tab has since let go of are never written on
+/// a fresh one, however often Apply is tried: they may have been read inside
+/// a transaction that went with the old session.
+#[tokio::test]
+async fn a_result_write_is_refused_once_its_session_is_gone() {
+    let database = TempDatabase::new().await;
+    let connection = shared(&database).await;
+    let pinned = PinnedConnection::new(connection.clone());
+
+    pinned.run_query_with("BEGIN", &[]).await.expect("begin");
+    pinned
+        .run_query_with("SELECT * FROM items", &[])
+        .await
+        .expect("select");
+    let read_on = pinned.session_number();
+    pinned.lock().await.expect("lock").discard();
+
+    let write = || {
+        vec![(
+            "UPDATE items SET name = 'changed' WHERE id = 1".to_string(),
+            Vec::new(),
+        )]
+    };
+    for attempt in 0..2 {
+        let refused = pinned
+            .write_rows(write(), read_on)
+            .await
+            .expect_err("the old session's rows should not be written");
+        assert!(
+            format!("{refused:#}").contains("read on"),
+            "attempt {attempt}: {refused:#}"
+        );
+    }
+    // A run in between, which opens a fresh session, does not make them
+    // writable either.
+    pinned
+        .run_query_with("SELECT 1", &[])
+        .await
+        .expect("a fresh session");
+    assert!(pinned.write_rows(write(), read_on).await.is_err());
+    let name = connection
+        .run_query("SELECT name FROM items WHERE id = 1")
+        .await
+        .expect("read back");
+    assert_ne!(name.rows[0][0].as_deref(), Some("changed"));
+
+    // Rows read on the session the tab holds are written as before.
+    pinned
+        .run_query_with("SELECT * FROM items", &[])
+        .await
+        .expect("select again");
+    pinned
+        .write_rows(write(), pinned.session_number())
+        .await
+        .expect("the write should land");
+
+    drop(pinned);
+    connection.close().await;
+}
+
 /// A result write is all or nothing: one failing statement leaves nothing
 /// of the batch behind, so Apply can be tried again without repeating a row.
 #[tokio::test]
@@ -353,7 +413,13 @@ async fn a_failed_result_write_leaves_nothing_written() {
         ]
     };
 
-    assert!(pinned.write_rows(batch()).await.is_err());
+    // The rows a result write addresses were read on the tab first.
+    pinned
+        .run_query_with("SELECT * FROM items", &[])
+        .await
+        .expect("select");
+    let read_on = pinned.session_number();
+    assert!(pinned.write_rows(batch(), read_on).await.is_err());
     assert_eq!(pinned.state(), TxnState::Idle);
     assert_eq!(
         item_count(&connection).await,
@@ -367,7 +433,7 @@ async fn a_failed_result_write_leaves_nothing_written() {
         .run_query_with("INSERT INTO items VALUES (4, 'delta', 4.0, NULL)", &[])
         .await
         .expect("insert");
-    assert!(pinned.write_rows(batch()).await.is_err());
+    assert!(pinned.write_rows(batch(), read_on).await.is_err());
     assert_eq!(
         pinned.state(),
         TxnState::Open,

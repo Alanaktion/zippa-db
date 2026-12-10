@@ -702,6 +702,7 @@ async fn live_postgres_keepalive_notices_a_backend_ended_while_idle() {
         .rows[0][0]
         .clone()
         .expect("a pid");
+    let read_on = pinned.session_number();
     let pool_pid = connection
         .run_query("SELECT pg_backend_pid()")
         .await
@@ -743,6 +744,31 @@ async fn live_postgres_keepalive_notices_a_backend_ended_while_idle() {
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     assert_eq!(connection.keepalive(false).await, Keepalive::Alive);
 
+    // The next run is refused once, rather than run outside the transaction
+    // the tab had open; the one after starts fresh.
+    let refused = pinned
+        .run_query_with("SELECT 1", &[])
+        .await
+        .expect_err("the first run after a lost transaction should be refused");
+    assert!(
+        format!("{refused:#}").contains("rolling back"),
+        "{refused:#}"
+    );
+    // Rows the tab read inside that transaction are never written on the
+    // fresh session, however often Apply (or auto-apply) tries.
+    for attempt in 0..2 {
+        let refused = pinned
+            .write_rows(
+                vec![("SELECT 1 FROM pg_class LIMIT 0".into(), Vec::new())],
+                read_on,
+            )
+            .await
+            .expect_err("rows read on the lost session should not be written");
+        assert!(
+            format!("{refused:#}").contains("read on"),
+            "attempt {attempt}: {refused:#}"
+        );
+    }
     let after = pinned
         .run_query_with("SELECT 1", &[])
         .await
@@ -2608,6 +2634,7 @@ async fn live_postgres_a_joined_result_maps_back_to_one_table() {
     let sql = "SELECT e.id, e.bib AS number, r.name FROM zippa_edit_entries e \
                JOIN zippa_edit_races r ON r.id = e.race_id ORDER BY e.id";
     let result = pinned.run_query_with(sql, &[]).await.expect(sql);
+    let read_on = pinned.session_number();
     let target = match connection.edit_target(sql, &result.sources).await {
         Editability::Editable(target) => target,
         Editability::ReadOnly(reason) => panic!("read-only: {reason}"),
@@ -2622,12 +2649,15 @@ async fn live_postgres_a_joined_result_maps_back_to_one_table() {
     assert!(!target.rows);
 
     pinned
-        .write_rows(vec![(
-            "update public.zippa_edit_entries set bib = cast($1 as INT4) \
+        .write_rows(
+            vec![(
+                "update public.zippa_edit_entries set bib = cast($1 as INT4) \
              where id = cast($2 as INT4)"
-                .into(),
-            vec![Some("999".into()), Some("11".into())],
-        )])
+                    .into(),
+                vec![Some("999".into()), Some("11".into())],
+            )],
+            read_on,
+        )
         .await
         .expect("the write should match one row");
     let bib = connection
@@ -2654,9 +2684,9 @@ async fn live_postgres_a_joined_result_maps_back_to_one_table() {
             ),
         ]
     };
-    assert!(pinned.write_rows(batch()).await.is_err());
+    assert!(pinned.write_rows(batch(), read_on).await.is_err());
     pinned.run_query_with("BEGIN", &[]).await.expect("begin");
-    assert!(pinned.write_rows(batch()).await.is_err());
+    assert!(pinned.write_rows(batch(), read_on).await.is_err());
     assert_eq!(pinned.state(), crate::db::TxnState::Open);
     pinned
         .run_query_with("ROLLBACK", &[])
@@ -2711,6 +2741,7 @@ async fn live_mysql_a_joined_result_maps_back_to_one_table() {
     let sql = "SELECT e.id, e.bib AS number, r.name FROM zippa_edit_entries e \
                JOIN zippa_edit_races r ON r.id = e.race_id ORDER BY e.id";
     let result = pinned.run_query_with(sql, &[]).await.expect(sql);
+    let read_on = pinned.session_number();
     let target = match connection.edit_target(sql, &result.sources).await {
         Editability::Editable(target) => target,
         Editability::ReadOnly(reason) => panic!("read-only: {reason}"),
@@ -2724,10 +2755,13 @@ async fn live_mysql_a_joined_result_maps_back_to_one_table() {
     assert_eq!(target.columns[2], None);
 
     pinned
-        .write_rows(vec![(
-            "update zippa_edit_entries set bib = ? where id = ?".into(),
-            vec![Some("999".into()), Some("11".into())],
-        )])
+        .write_rows(
+            vec![(
+                "update zippa_edit_entries set bib = ? where id = ?".into(),
+                vec![Some("999".into()), Some("11".into())],
+            )],
+            read_on,
+        )
         .await
         .expect("the write should match one row");
     let bib = connection
@@ -2750,9 +2784,9 @@ async fn live_mysql_a_joined_result_maps_back_to_one_table() {
             ),
         ]
     };
-    assert!(pinned.write_rows(batch()).await.is_err());
+    assert!(pinned.write_rows(batch(), read_on).await.is_err());
     pinned.run_query_with("BEGIN", &[]).await.expect("begin");
-    assert!(pinned.write_rows(batch()).await.is_err());
+    assert!(pinned.write_rows(batch(), read_on).await.is_err());
     assert_eq!(pinned.state(), crate::db::TxnState::Open);
     pinned
         .run_query_with("ROLLBACK", &[])
