@@ -221,7 +221,7 @@ fn the_move_keys_reorder_the_connection_tabs(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_tab_dropped_on_another_takes_its_place(cx: &mut TestAppContext) {
+fn a_tab_dragged_onto_another_takes_its_place(cx: &mut TestAppContext) {
     let handle = workspace(cx);
     let first = connect(cx, &handle);
     new_connection(cx, &handle);
@@ -229,22 +229,41 @@ fn a_tab_dropped_on_another_takes_its_place(cx: &mut TestAppContext) {
     new_connection(cx, &handle);
     let third = connect(cx, &handle);
 
-    // The first tab dropped on the last: it goes to the end, the others
-    // closing up, and the tab in front stays in front.
-    handle
-        .update(cx, |workspace, _, cx| workspace.drop_tab_for_test(0, 2, cx))
-        .unwrap();
+    // The first tab dragged onto the far half of the second: they swap, and
+    // the tab in front stays in front. (The test window is too narrow for
+    // the third tab's middle to be on screen.)
+    let mut window = VisualTestContext::from_window(handle.window.into(), cx);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let from = window
+        .debug_bounds("connection-tab-0")
+        .expect("the first tab is drawn")
+        .center();
+    let target = window
+        .debug_bounds("connection-tab-1")
+        .expect("the second tab is drawn");
+    let to = point(target.center().x + px(10.), target.center().y);
+    window.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_move(
+        point(from.x + px(10.), from.y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    window.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+
     assert_eq!(
         titles(cx, &handle),
         [
             second.config().display_name(),
-            third.config().display_name(),
-            first.config().display_name()
+            first.config().display_name(),
+            third.config().display_name()
         ]
     );
     assert_eq!(
         active(cx, &handle),
-        1,
+        2,
         "the third connection is still in front"
     );
 }
