@@ -48,7 +48,7 @@ if [ "${#targets[@]}" -eq 0 ]; then
   if [ -f target/debug/zippa-db ]; then
     targets+=(target/debug/zippa-db)
   fi
-  for app in dist/*.app; do
+  for app in dist/*.app target/debug/*.app; do
     if [ -d "$app" ]; then
       targets+=("$app")
     fi
