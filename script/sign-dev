@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Post-signs local macOS builds with a self-signed certificate so privacy
+# grants (Local Network, ...) survive rebuilds.
+#
+# An ad-hoc signature's designated requirement is the binary's cdhash, which
+# changes every build, so a grant made in System Settings belongs to the
+# previous build and the new one is denied again. A certificate identity
+# makes the requirement identifier + certificate, stable across rebuilds.
+# This is deliberately not wired into packaging: cargo-packager's signing is
+# built for a Developer ID identity (hardened runtime, Apple timestamp
+# service, notarization), and a personal cert name in Cargo.toml would break
+# CI releases, where the identity does not exist.
+#
+# One-time setup: Keychain Access > Certificate Assistant > Create a
+# Certificate, name it "Zippa DB Dev" (or set ZIPPA_SIGN_IDENTITY), identity
+# type Self Signed Root, certificate type Code Signing. The first codesign
+# run asks to use the key; choose Always Allow.
+#
+#   script/sign-dev               # target/debug/zippa-db and dist/*.app, whichever exist
+#   script/sign-dev <path> [...]  # exactly these
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+if [ "$(uname)" != "Darwin" ]; then
+  echo "sign-dev: macOS only (codesign and the keychain live there)" >&2
+  exit 1
+fi
+
+identity="${ZIPPA_SIGN_IDENTITY:-Zippa DB Dev}"
+if ! security find-identity -v -p codesigning | grep -qF "\"$identity\""; then
+  cat >&2 <<EOF
+sign-dev: no code-signing identity named "$identity" in the keychain.
+
+Create one in Keychain Access > Certificate Assistant > Create a
+Certificate: name "$identity", identity type Self Signed Root,
+certificate type Code Signing. Or point ZIPPA_SIGN_IDENTITY at an
+identity you already have (see: security find-identity -v -p codesigning).
+EOF
+  exit 1
+fi
+
+targets=("$@")
+if [ "${#targets[@]}" -eq 0 ]; then
+  if [ -f target/debug/zippa-db ]; then
+    targets+=(target/debug/zippa-db)
+  fi
+  for app in dist/*.app; do
+    if [ -d "$app" ]; then
+      targets+=("$app")
+    fi
+  done
+fi
+if [ "${#targets[@]}" -eq 0 ]; then
+  echo "sign-dev: nothing to sign (no target/debug/zippa-db, no dist/*.app)" >&2
+  exit 1
+fi
+
+for target in "${targets[@]}"; do
+  # --identifier pins the signing identifier to the bundle id, so the debug
+  # binary and the packaged app present the same designated requirement.
+  # No --timestamp (that phones Apple's timestamp service) and no hardened
+  # runtime: neither buys anything for a local identity.
+  if [ -d "$target" ]; then
+    codesign --force --deep --sign "$identity" \
+      --identifier com.alanaktion.zippadb "$target"
+  else
+    codesign --force --sign "$identity" \
+      --identifier com.alanaktion.zippadb "$target"
+  fi
+  codesign --verify --strict "$target"
+  echo "signed $target as \"$identity\""
+done
