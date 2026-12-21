@@ -28,14 +28,17 @@ if [ "$(uname)" != "Darwin" ]; then
 fi
 
 identity="${ZIPPA_SIGN_IDENTITY:-Zippa DB Dev}"
-if ! security find-identity -v -p codesigning | grep -qF "\"$identity\""; then
+# No -v on find-identity: it filters to valid (trusted-chain) identities,
+# and a self-signed root reports CSSMERR_TP_NOT_TRUSTED, so -v hides exactly
+# the identity this script exists for. codesign signs with it regardless.
+if ! security find-identity -p codesigning | grep -qF "\"$identity\""; then
   cat >&2 <<EOF
 sign-dev: no code-signing identity named "$identity" in the keychain.
 
 Create one in Keychain Access > Certificate Assistant > Create a
 Certificate: name "$identity", identity type Self Signed Root,
 certificate type Code Signing. Or point ZIPPA_SIGN_IDENTITY at an
-identity you already have (see: security find-identity -v -p codesigning).
+identity you already have (see: security find-identity -p codesigning).
 EOF
   exit 1
 fi
