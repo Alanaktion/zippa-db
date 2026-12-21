@@ -100,6 +100,13 @@ product-name = "Zippa DB"
 identifier = "com.alanaktion.zippadb"
 icons = ["assets/icons/zippa-db.iconset/*.png", "assets/icons/zippa-db.icns", "assets/icons/zippa-db.ico"]
 
+[package.metadata.packager.macos]
+# Merged over cargo-packager's generated Info.plist. Without a usage
+# description the macOS local-network permission prompt has nothing to
+# explain itself with, and a database client connecting to LAN servers is
+# exactly what the prompt is about.
+info-plist-path = "packaging/Info.plist"
+
 # GPUI does a lot of layout and text shaping per frame, which is painfully slow
 # in an unoptimized build. Optimizing dependencies (and lightly optimizing our
 # own code) keeps `cargo run` usable while still building fast.
