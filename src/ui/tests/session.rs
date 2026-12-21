@@ -891,38 +891,49 @@ fn middle_clicking_a_tab_closes_it(cx: &mut TestAppContext) {
     let close_id = handle
         .update(cx, |session, window, cx| {
             session.open_tab_for_test(window, cx);
-            assert_eq!(session.tab_titles(cx), ["Query 1", "Query 2"]);
+            session.open_tab_for_test(window, cx);
+            assert_eq!(session.tab_titles(cx), ["Query 1", "Query 2", "Query 3"]);
             session.close_button_id_for_test(1, cx)
         })
         .unwrap();
 
+    let target = cx
+        .update_window(handle.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+
+            // Aim inside the second tab: its close button sits within it, and the
+            // middle button is not what that button listens for.
+            let target = window.find(close_id).bounds().center();
+
+            window.dispatch_event(
+                MouseMoveEvent {
+                    position: target,
+                    pressed_button: None,
+                    modifiers: Default::default(),
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                MouseDownEvent {
+                    button: MouseButton::Middle,
+                    position: target,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            target
+        })
+        .unwrap();
+
+    // The press closes the tab; the tab that takes its place is drawn under
+    // the pointer before the release arrives, as it is in the app.
+    cx.run_until_parked();
     cx.update_window(handle.into(), |_, window, cx| {
         window.draw(cx).clear(cx);
-
-        // Aim inside the second tab: its close button sits within it, and the
-        // middle button is not what that button listens for.
-        let target = window.find(close_id).bounds().center();
-
-        window.dispatch_event(
-            MouseMoveEvent {
-                position: target,
-                pressed_button: None,
-                modifiers: Default::default(),
-            }
-            .to_platform_input(),
-            cx,
-        );
-        window.dispatch_event(
-            MouseDownEvent {
-                button: MouseButton::Middle,
-                position: target,
-                modifiers: Default::default(),
-                click_count: 1,
-                first_mouse: false,
-            }
-            .to_platform_input(),
-            cx,
-        );
         window.dispatch_event(
             MouseUpEvent {
                 button: MouseButton::Middle,
@@ -940,8 +951,9 @@ fn middle_clicking_a_tab_closes_it(cx: &mut TestAppContext) {
         .update(cx, |session, _, cx| {
             assert_eq!(
                 session.tab_titles(cx),
-                ["Query 1"],
-                "middle-clicking a tab should close it"
+                ["Query 1", "Query 3"],
+                "middle-clicking a tab should close it and only it: the release \
+                 must not close the tab that slid into its place"
             );
         })
         .unwrap();

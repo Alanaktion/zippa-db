@@ -2071,9 +2071,14 @@ impl Panel for SessionPanel {
             // Middle-click closes, the way it does in a browser. Capture
             // phase for the same reason the grid records its right-clicked
             // row that way: the ✕ button below would otherwise swallow the
-            // press first.
+            // press first. The press stops here: the dock's tab has its own
+            // middle-click close, which fires on the release and goes round
+            // the session's questions. Since tab element state is keyed by
+            // position, it would close whichever tab slid into this one's
+            // place.
             .capture_any_mouse_down(cx.listener(|_this, event: &MouseDownEvent, _window, cx| {
                 if event.button == MouseButton::Middle {
+                    cx.stop_propagation();
                     cx.emit(SessionPanelEvent::CloseRequested);
                 }
             }))
