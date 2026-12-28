@@ -47,6 +47,7 @@ mod create_database;
 mod csv_import;
 mod dashboards;
 mod editing;
+mod editor_lines;
 mod erd;
 mod explain;
 mod export;
@@ -1257,6 +1258,31 @@ fn prepare_editor(
             }
         })
         .unwrap();
+}
+
+/// The active query tab's buffer.
+fn buffer(cx: &mut TestAppContext, handle: WindowHandle<Session>) -> String {
+    handle
+        .update(cx, |session, _, cx| {
+            session
+                .active_editor_for_test(cx)
+                .expect("a query tab has an editor")
+                .read(cx)
+                .sql(cx)
+        })
+        .unwrap()
+}
+
+/// The buffer after pressing `keys` in one holding `sql`, the caret at
+/// `cursor`.
+fn buffer_after(cx: &mut TestAppContext, sql: &str, cursor: usize, keys: &[&str]) -> String {
+    let (_database, handle) = session_with_objects(cx);
+    prepare_editor(cx, handle, sql, cursor);
+    for key in keys {
+        press(cx, handle, key);
+        cx.run_until_parked();
+    }
+    buffer(cx, handle)
 }
 
 /// Run one statement from a fresh buffer and wait for its result.

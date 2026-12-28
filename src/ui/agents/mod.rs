@@ -21,7 +21,7 @@ use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TextView;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::scroll::{ScrollableElement, ScrollbarAxis};
@@ -807,6 +807,7 @@ impl AgentPanel {
                 .button_props(
                     gpui_kit::component::dialog::DialogButtonProps::default()
                         .ok_text("Delete")
+                        .ok_variant(ButtonVariant::Danger)
                         .cancel_text("Keep")
                         .show_cancel(true),
                 )
@@ -885,6 +886,7 @@ impl AgentPanel {
                 .button_props(
                     gpui_kit::component::dialog::DialogButtonProps::default()
                         .ok_text("Auto-approve")
+                        .ok_variant(ButtonVariant::Danger)
                         .cancel_text("Keep asking")
                         .show_cancel(true),
                 )

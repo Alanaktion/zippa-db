@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use gpui_kit::component::WindowExt;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::dialog::{DialogButtonProps, DialogFooter};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, ClickEvent, Context, Entity, Window};
@@ -218,6 +218,7 @@ impl Session {
                 .button_props(
                     DialogButtonProps::default()
                         .ok_text(ok)
+                        .ok_variant(ButtonVariant::Warning)
                         .cancel_text("Cancel")
                         .show_cancel(true),
                 )
@@ -608,6 +609,7 @@ impl Session {
                 .button_props(
                     DialogButtonProps::default()
                         .ok_text("Run")
+                        .ok_variant(ButtonVariant::Warning)
                         .cancel_text("Cancel")
                         .show_cancel(true),
                 )
@@ -824,6 +826,7 @@ impl Session {
                 .button_props(
                     DialogButtonProps::default()
                         .ok_text("Explain")
+                        .ok_variant(ButtonVariant::Warning)
                         .cancel_text("Cancel")
                         .show_cancel(true),
                 )
