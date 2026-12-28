@@ -33,8 +33,8 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, ElementId, Hsla, Pixels, Point, TextAlign, Window, div,
-    point, px,
+    AnyElement, App, Bounds, ClickEvent, Context, ElementId, Hsla, Pixels, Point, TextAlign,
+    Window, div, point, px,
 };
 
 use serde::{Deserialize, Serialize};
@@ -642,6 +642,44 @@ impl Plot for StackedBarChart {
     }
 }
 
+/// One row of the Y menu: a series name, checked with an icon when charted.
+///
+/// The check is an icon, not the item's checked state: since gpui-kit 1.2 a
+/// menu opens with its checked item highlighted, so Enter right after
+/// opening would toggle that series off. These checks are toggles, not a
+/// current value, and the dropdown API has no switch for the highlight
+/// (context menus opt out internally). The accessibility label carries the
+/// state for assistive technology instead — which is why the row is an
+/// element item: `accessibility_label` is dropped on a plain labelled item,
+/// whose name is its label alone.
+fn y_menu_item(
+    name: String,
+    picked: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> PopupMenuItem {
+    let label = if picked {
+        format!("{name}, charted")
+    } else {
+        name.clone()
+    };
+    PopupMenuItem::element(move |_, _| {
+        div()
+            .flex_1()
+            .min_w(px(0.))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .child(name.clone())
+    })
+    .icon(if picked {
+        Icon::new(IconName::Check)
+    } else {
+        Icon::empty()
+    })
+    .accessibility_label(label)
+    .on_click(on_click)
+}
+
 impl SessionPanel {
     /// Whether the pane is showing the chart rather than the result grid.
     pub(crate) fn showing_chart(&self) -> bool {
@@ -973,36 +1011,14 @@ impl SessionPanel {
                                 let weak = weak.clone();
                                 let picked = picked.contains(&column);
                                 let name = columns.get(column).cloned().unwrap_or_default();
-                                // The check is an icon, not the item's checked
-                                // state: since gpui-kit 1.2 a menu opens with
-                                // its checked item highlighted, so Enter right
-                                // after opening would toggle that series off.
-                                // These checks are toggles, not a current
-                                // value, and the dropdown API has no switch
-                                // for the highlight (context menus opt out
-                                // internally). The label carries the state
-                                // for assistive technology instead.
-                                let label = if picked {
-                                    format!("{name}, charted")
-                                } else {
-                                    name.clone()
-                                };
-                                menu = menu.item(
-                                    PopupMenuItem::new(name)
-                                        .icon(if picked {
-                                            Icon::new(IconName::Check)
-                                        } else {
-                                            Icon::empty()
-                                        })
-                                        .accessibility_label(label)
-                                        .on_click(move |_, _window, cx| {
-                                            if let Some(view) = weak.upgrade() {
-                                                view.update(cx, |view, cx| {
-                                                    view.toggle_chart_y(column, cx)
-                                                });
-                                            }
-                                        }),
-                                );
+                                menu =
+                                    menu.item(y_menu_item(name, picked, move |_, _window, cx| {
+                                        if let Some(view) = weak.upgrade() {
+                                            view.update(cx, |view, cx| {
+                                                view.toggle_chart_y(column, cx)
+                                            });
+                                        }
+                                    }));
                             }
                             menu
                         }
@@ -1298,5 +1314,24 @@ mod tests {
         let result = result(&["score"], vec![]);
         assert!(!chartable(&result));
         assert!(resolve(&result, &ChartConfig::default()).is_none());
+    }
+
+    #[test]
+    fn a_y_menu_item_names_its_charted_state_without_being_checked() {
+        // The label only survives on an element item, and the checked state
+        // stays off so the menu does not open with the item highlighted.
+        let label = |picked| match y_menu_item("score".to_string(), picked, |_, _, _| {}) {
+            PopupMenuItem::ElementItem {
+                accessibility_label,
+                checked,
+                ..
+            } => {
+                assert!(!checked);
+                accessibility_label.map(|label| label.to_string())
+            }
+            _ => panic!("the Y menu row is an element item"),
+        };
+        assert_eq!(label(true).as_deref(), Some("score, charted"));
+        assert_eq!(label(false).as_deref(), Some("score"));
     }
 }
