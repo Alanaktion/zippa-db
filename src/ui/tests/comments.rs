@@ -2,19 +2,6 @@
 
 use super::*;
 
-/// The active query tab's buffer.
-fn buffer(cx: &mut TestAppContext, handle: WindowHandle<Session>) -> String {
-    handle
-        .update(cx, |session, _, cx| {
-            session
-                .active_editor_for_test(cx)
-                .expect("a query tab has an editor")
-                .read(cx)
-                .sql(cx)
-        })
-        .unwrap()
-}
-
 #[gpui_kit::test]
 fn the_comment_shortcut_comments_the_caret_line(cx: &mut TestAppContext) {
     let (_database, handle) = session_with_objects(cx);

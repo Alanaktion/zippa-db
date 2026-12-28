@@ -4,6 +4,10 @@
 //! Windows. Every shortcut here uses it so the app matches the OS it runs on.
 
 use gpui_kit::base::input::{Paste, Redo, Undo};
+use gpui_kit::component::input::{
+    CopyLineDown, CopyLineUp, DeleteLine, MoveLineDown, MoveLineUp, SelectAllOccurrences,
+    SelectNextOccurrence,
+};
 use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, NoAction};
 
 use crate::app::{
@@ -20,9 +24,8 @@ use crate::ui::data_grid::{
 };
 use crate::ui::import_dialog::CloseImport;
 use crate::ui::query_editor::{
-    CopyLine, CutLine, DeleteLine, DuplicateLineDown, DuplicateLineUp, Explain, ExplainAnalyze,
-    FormatQuery, GoToError, MoveLineDown, MoveLineUp, RunQuery, RunScript, RunScriptIgnoringErrors,
-    SelectLine, SelectNextOccurrence, SelectPreviousOccurrence, SmartHome, ToggleComment,
+    CopyLine, CutLine, Explain, ExplainAnalyze, FormatQuery, GoToError, RunQuery, RunScript,
+    RunScriptIgnoringErrors, SelectLine, SelectPreviousOccurrence, SmartHome, ToggleComment,
 };
 use crate::ui::session::dashboard::CloseWidgetDialog;
 use crate::ui::session::{
@@ -180,44 +183,41 @@ pub fn bind(cx: &mut App) {
         // on it, otherwise on the caret's line. Copy and cut take the line
         // plus its newline, so pasting yields a whole line.
         key(cx, "secondary-c", CopyLine, Some("QueryEditor > Input")),
-        key(cx, "secondary-c", CopyLine, Some("QueryEditor")),
         key(cx, "secondary-x", CutLine, Some("QueryEditor > Input")),
-        key(cx, "secondary-x", CutLine, Some("QueryEditor")),
+        // These, and the occurrences below, are the kit's own editor commands,
+        // which act on every caret. The kit leaves them unbound, and only the
+        // text area itself answers them, so they have the one context.
         key(
             cx,
             "secondary-shift-k",
             DeleteLine,
             Some("QueryEditor > Input"),
         ),
-        key(cx, "secondary-shift-k", DeleteLine, Some("QueryEditor")),
         key(cx, "alt-up", MoveLineUp, Some("QueryEditor > Input")),
-        key(cx, "alt-up", MoveLineUp, Some("QueryEditor")),
         key(cx, "alt-down", MoveLineDown, Some("QueryEditor > Input")),
-        key(cx, "alt-down", MoveLineDown, Some("QueryEditor")),
-        key(
-            cx,
-            "alt-shift-up",
-            DuplicateLineUp,
-            Some("QueryEditor > Input"),
-        ),
-        key(cx, "alt-shift-up", DuplicateLineUp, Some("QueryEditor")),
+        key(cx, "alt-shift-up", CopyLineUp, Some("QueryEditor > Input")),
         key(
             cx,
             "alt-shift-down",
-            DuplicateLineDown,
+            CopyLineDown,
             Some("QueryEditor > Input"),
         ),
-        key(cx, "alt-shift-down", DuplicateLineDown, Some("QueryEditor")),
-        // Occurrence selection. The editor's narrower context wins over the
-        // session's disconnect and query digest on these keys, the way the
-        // quick switcher already does on its own.
+        // Occurrence selection: the next one, or every one, joins the
+        // selection with a caret of its own; the previous one replaces it.
+        // The editor's narrower context wins over the session's query digest,
+        // the way the quick switcher already does on its own.
         key(
             cx,
             "secondary-d",
             SelectNextOccurrence,
             Some("QueryEditor > Input"),
         ),
-        key(cx, "secondary-d", SelectNextOccurrence, Some("QueryEditor")),
+        key(
+            cx,
+            "secondary-shift-l",
+            SelectAllOccurrences,
+            Some("QueryEditor > Input"),
+        ),
         key(
             cx,
             "secondary-shift-d",

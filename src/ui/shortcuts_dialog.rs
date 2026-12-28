@@ -139,12 +139,13 @@ const GROUPS: &[Group] = &[
                 "Duplicate the selected lines above or below",
                 &["alt-shift-up", "alt-shift-down"],
             ),
+            ("Add the next occurrence to the selection", &["secondary-d"]),
             (
-                "Select the next occurrence of the selection",
-                &["secondary-d"],
+                "Select every occurrence of the selection",
+                &["secondary-shift-l"],
             ),
             (
-                "Select the previous occurrence of the selection",
+                "Move the selection to the previous occurrence",
                 &["secondary-shift-d"],
             ),
             ("Select the caret's line", &["secondary-l"]),

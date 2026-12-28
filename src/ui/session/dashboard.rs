@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use futures::stream::{FuturesUnordered, StreamExt};
 use gpui_kit::component::WindowExt;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::dialog::{DialogButtonProps, DialogFooter};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::{Radio, RadioGroup};
@@ -671,6 +671,7 @@ impl DashboardView {
                 .button_props(
                     DialogButtonProps::default()
                         .ok_text("Delete")
+                        .ok_variant(ButtonVariant::Danger)
                         .cancel_text("Cancel")
                         .show_cancel(true),
                 )

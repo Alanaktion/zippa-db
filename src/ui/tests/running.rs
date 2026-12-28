@@ -427,6 +427,29 @@ fn a_script_a_transaction_cannot_hold_is_asked_about_first(cx: &mut TestAppConte
     assert_eq!(runtime::block_on(other_count(&database)), 3);
 }
 
+/// The kit gives a primary OK button the focus, so Enter would run the write
+/// the question is there to hold: a second press of the run key's own key must
+/// be the careful answer.
+#[gpui_kit::test]
+fn enter_does_not_confirm_a_held_write(cx: &mut TestAppContext) {
+    let (database, handle, session) = workspace_session_with_safety(cx, SafetyMode::ConfirmWrites);
+
+    prepare_workspace_editor(
+        cx,
+        &handle,
+        &session,
+        "insert into items values (3, 'gamma', 3.0, NULL)",
+    );
+    press_workspace(cx, &handle, "secondary-enter");
+    assert!(workspace_dialog_open(cx, &handle));
+
+    press_workspace(cx, &handle, "enter");
+    cx.run_until_parked();
+
+    assert!(!workspace_dialog_open(cx, &handle));
+    assert_eq!(runtime::block_on(other_count(&database)), 2);
+}
+
 #[gpui_kit::test]
 fn escaping_the_failure_question_rolls_back(cx: &mut TestAppContext) {
     let (database, handle, session) = workspace_session_with_safety(cx, SafetyMode::Staged);

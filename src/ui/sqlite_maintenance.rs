@@ -77,7 +77,7 @@ impl SqliteMaintenanceView {
                 .button_props(
                     DialogButtonProps::default()
                         .ok_text("Run")
-                        .ok_variant(ButtonVariant::Primary)
+                        .ok_variant(ButtonVariant::Warning)
                         .cancel_text("Cancel")
                         .show_cancel(true),
                 )

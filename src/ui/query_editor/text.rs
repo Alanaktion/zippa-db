@@ -196,145 +196,42 @@ fn touched_lines(spans: &[(usize, usize)], text: &str, selected: Range<usize>) -
     (line_of(start), line_of(last))
 }
 
-/// Rebuild the buffer from `order`, a permutation of line indices, joining
-/// with newlines. Returns the text and each line's new byte offset, keyed by
-/// line index.
-fn join_lines(text: &str, spans: &[(usize, usize)], order: &[usize]) -> (String, Vec<usize>) {
-    let mut out = String::with_capacity(text.len());
-    let mut new_starts = vec![0usize; spans.len()];
-    for (at, &line) in order.iter().enumerate() {
-        if at > 0 {
-            out.push('\n');
-        }
-        new_starts[line] = out.len();
+/// The text ⌘C copies for the lines the carets are on: each line once, plus
+/// its newline, so pasting it back yields whole lines.
+pub(super) fn line_clip_text(text: &str, carets: impl IntoIterator<Item = usize>) -> String {
+    let spans = all_lines(text);
+    let lines: std::collections::BTreeSet<usize> = carets
+        .into_iter()
+        .map(|caret| spans.iter().rposition(|&(s, _)| s <= caret).unwrap_or(0))
+        .collect();
+    let mut out = String::new();
+    for line in lines {
         let (s, e) = spans[line];
         out.push_str(&text[s..e]);
-    }
-    (out, new_starts)
-}
-
-/// Shift a selection that rides along with a rigidly moved block of lines.
-fn shift_selection(selected: Range<usize>, delta: isize, len: usize) -> Range<usize> {
-    let shift = |offset: usize| (offset as isize + delta).clamp(0, len as isize) as usize;
-    shift(selected.start)..shift(selected.end)
-}
-
-/// Delete the lines a selection touches, returning the new buffer and where
-/// the caret lands. `None` when there is no line to delete.
-pub(super) fn delete_lines(text: &str, selected: Range<usize>) -> Option<(String, Range<usize>)> {
-    let spans = all_lines(text);
-    let (first, last) = touched_lines(&spans, text, selected);
-    let (start, _) = spans[first];
-    let (_, end) = spans[last];
-    // One newline goes with the lines: the one after them, or the one before
-    // when they are the last lines.
-    let (rm_start, rm_end) = if end < text.len() {
-        (start, end + 1)
-    } else if start > 0 {
-        (start - 1, end)
-    } else {
-        (start, end)
-    };
-    if rm_start == rm_end {
-        return None;
-    }
-    let mut out = String::with_capacity(text.len());
-    out.push_str(&text[..rm_start]);
-    out.push_str(&text[rm_end..]);
-    let caret = rm_start.min(out.len());
-    Some((out, caret..caret))
-}
-
-/// Delete exactly the selected range. `None` for a bare caret.
-pub(super) fn delete_range(text: &str, selected: Range<usize>) -> Option<(String, Range<usize>)> {
-    if selected.is_empty() {
-        return None;
-    }
-    let mut out = String::with_capacity(text.len());
-    out.push_str(&text[..selected.start]);
-    out.push_str(&text[selected.end..]);
-    Some((out, selected.start..selected.start))
-}
-
-/// Move the lines a selection touches up or down one line, the selection
-/// riding along. `None` when the lines are already at that edge.
-pub(super) fn move_lines(
-    text: &str,
-    selected: Range<usize>,
-    up: bool,
-) -> Option<(String, Range<usize>)> {
-    let spans = all_lines(text);
-    let (first, last) = touched_lines(&spans, text, selected.clone());
-    let mut order: Vec<usize> = (0..spans.len()).collect();
-    if up {
-        if first == 0 {
-            return None;
-        }
-        let block: Vec<usize> = order.drain(first..=last).collect();
-        for (at, line) in block.into_iter().enumerate() {
-            order.insert(first - 1 + at, line);
-        }
-    } else {
-        if last + 1 >= spans.len() {
-            return None;
-        }
-        let block: Vec<usize> = order.drain(first..=last).collect();
-        for (at, line) in block.into_iter().enumerate() {
-            order.insert(first + 1 + at, line);
-        }
-    }
-    let (out, new_starts) = join_lines(text, &spans, &order);
-    let delta = new_starts[first] as isize - spans[first].0 as isize;
-    let len = out.len();
-    Some((out, shift_selection(selected, delta, len)))
-}
-
-/// Duplicate the lines a selection touches above or below themselves, the
-/// selection moving onto the new copy the way it does in VS Code.
-pub(super) fn duplicate_lines(
-    text: &str,
-    selected: Range<usize>,
-    up: bool,
-) -> Option<(String, Range<usize>)> {
-    let spans = all_lines(text);
-    let (first, last) = touched_lines(&spans, text, selected.clone());
-    let block: Vec<usize> = (first..=last).collect();
-    let mut order: Vec<usize> = (0..spans.len()).collect();
-    // Where the copy's first line lands in the rebuilt order. A line index
-    // appears twice now, so the copy's start is tracked by position.
-    let copy_at = if up { first } else { last + 1 };
-    for (at, line) in block.iter().enumerate() {
-        order.insert(copy_at + at, *line);
-    }
-    let mut out = String::with_capacity(text.len() + spans[last].1 - spans[first].0 + 1);
-    let mut copy_start = 0;
-    for (at, &line) in order.iter().enumerate() {
-        if at > 0 {
+        if e < text.len() {
             out.push('\n');
         }
-        if at == copy_at {
-            copy_start = out.len();
-        }
-        let (s, e) = spans[line];
-        out.push_str(&text[s..e]);
-    }
-    let delta = copy_start as isize - spans[first].0 as isize;
-    let len = out.len();
-    Some((out, shift_selection(selected, delta, len)))
-}
-
-/// The text ⌘C copies for the caret's line: the line plus its newline, so
-/// pasting it back yields a whole line.
-pub(super) fn line_clip_text(text: &str, caret: usize) -> String {
-    let spans = all_lines(text);
-    let caret = caret.min(text.len());
-    let index = spans.iter().rposition(|&(s, _)| s <= caret).unwrap_or(0);
-    let (s, e) = spans[index];
-    let mut out = text[s..e].to_string();
-    if e < text.len() {
-        out.push('\n');
     }
     out
+}
+
+/// The part of `old` that differs from `new`, and what stands there in `new`.
+/// Both ends sit on character boundaries.
+pub(super) fn changed_range<'a>(old: &str, new: &'a str) -> (Range<usize>, &'a str) {
+    let start: usize = old
+        .chars()
+        .zip(new.chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum();
+    let end: usize = old[start..]
+        .chars()
+        .rev()
+        .zip(new[start..].chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum();
+    (start..old.len() - end, &new[start..new.len() - end])
 }
 
 /// The range ⌘L selects: the touched lines whole, newlines included. When
@@ -387,31 +284,6 @@ fn word_at(text: &str, caret: usize) -> Option<Range<usize>> {
         end += 1;
     }
     if start == end { None } else { Some(start..end) }
-}
-
-/// The next occurrence of the selected text, wrapping around the buffer.
-/// With no selection, the word under the caret is selected first. `None`
-/// when there is no other occurrence.
-pub(super) fn next_occurrence(text: &str, selected: Range<usize>) -> Option<Range<usize>> {
-    let selected = if selected.is_empty() {
-        word_at(text, selected.start)?
-    } else {
-        selected
-    };
-    let needle = &text[selected.clone()];
-    if needle.is_empty() {
-        return None;
-    }
-    let len = needle.len();
-    let mut found = text[selected.end..]
-        .find(needle)
-        .map(|at| selected.end + at);
-    if found.is_none() {
-        found = text[..selected.end].find(needle);
-    }
-    let start = found?;
-    let range = start..start + len;
-    if range == selected { None } else { Some(range) }
 }
 
 /// The previous occurrence of the selected text, wrapping around the
@@ -567,117 +439,24 @@ mod tests {
     }
 
     #[test]
-    fn delete_lines_removes_the_caret_line_and_its_newline() {
-        let (new, caret) = delete_lines("select 1\nselect 2\nselect 3", 3..3).unwrap();
-        assert_eq!(new, "select 2\nselect 3");
-        assert_eq!(caret, 0..0);
-    }
-
-    #[test]
-    fn delete_lines_takes_the_newline_before_the_last_line() {
-        let (new, caret) = delete_lines("select 1\nselect 2", 12..12).unwrap();
-        assert_eq!(new, "select 1");
-        assert_eq!(caret, 8..8);
-    }
-
-    #[test]
-    fn delete_lines_removes_every_line_the_selection_touches() {
-        let (new, caret) = delete_lines("a\nb\nc", 0..4).unwrap();
-        assert_eq!(new, "c");
-        assert_eq!(caret, 0..0);
-    }
-
-    #[test]
-    fn delete_lines_stops_at_a_line_start() {
-        // The selection covers "a\n" and ends where "b" starts: only "a" goes.
-        let (new, _) = delete_lines("a\nb\nc", 0..2).unwrap();
-        assert_eq!(new, "b\nc");
-    }
-
-    #[test]
-    fn delete_lines_on_an_empty_buffer_is_a_no_op() {
-        assert_eq!(delete_lines("", 0..0), None);
-    }
-
-    #[test]
-    fn delete_range_removes_the_selection() {
-        let (new, caret) = delete_range("select 1", 2..8).unwrap();
-        assert_eq!(new, "se");
-        assert_eq!(caret, 2..2);
-    }
-
-    #[test]
-    fn delete_range_with_a_bare_caret_is_a_no_op() {
-        assert_eq!(delete_range("select 1", 3..3), None);
-    }
-
-    #[test]
-    fn move_lines_up_swaps_with_the_line_above() {
-        let (new, selection) = move_lines("a\nb\nc", 2..2, true).unwrap();
-        assert_eq!(new, "b\na\nc");
-        assert_eq!(selection, 0..0, "the caret rides along with its line");
-    }
-
-    #[test]
-    fn move_lines_down_swaps_with_the_line_below() {
-        let (new, selection) = move_lines("a\nb\nc", 2..2, false).unwrap();
-        assert_eq!(new, "a\nc\nb");
-        assert_eq!(selection, 4..4);
-    }
-
-    #[test]
-    fn move_lines_moves_a_whole_selection() {
-        let (new, selection) = move_lines("a\nb\nc\nd", 2..5, true).unwrap();
-        assert_eq!(new, "b\nc\na\nd");
-        assert_eq!(selection, 0..3);
-    }
-
-    #[test]
-    fn move_lines_at_the_edges_is_a_no_op() {
-        assert_eq!(move_lines("a\nb", 0..0, true), None);
-        assert_eq!(move_lines("a\nb", 2..2, false), None);
-    }
-
-    #[test]
-    fn move_lines_down_past_a_trailing_newline() {
-        let (new, selection) = move_lines("a\nb\n", 2..2, false).unwrap();
-        assert_eq!(new, "a\n\nb");
-        assert_eq!(selection, 3..3);
-    }
-
-    #[test]
-    fn duplicate_lines_down_copies_below_and_moves_the_caret_onto_it() {
-        let (new, selection) = duplicate_lines("a\nb\nc", 2..2, false).unwrap();
-        assert_eq!(new, "a\nb\nb\nc");
-        assert_eq!(selection, 4..4);
-    }
-
-    #[test]
-    fn duplicate_lines_up_copies_above_and_moves_the_caret_onto_it() {
-        let (new, selection) = duplicate_lines("a\nb\nc", 2..2, true).unwrap();
-        assert_eq!(new, "a\nb\nb\nc");
-        assert_eq!(selection, 2..2);
-    }
-
-    #[test]
-    fn duplicate_lines_down_at_the_end_grows_the_buffer() {
-        let (new, selection) = duplicate_lines("a\nb", 2..2, false).unwrap();
-        assert_eq!(new, "a\nb\nb");
-        assert_eq!(selection, 4..4);
-    }
-
-    #[test]
-    fn duplicate_lines_copies_a_whole_selection() {
-        let (new, selection) = duplicate_lines("a\nb\nc", 0..3, false).unwrap();
-        assert_eq!(new, "a\nb\na\nb\nc");
-        assert_eq!(selection, 4..7);
-    }
-
-    #[test]
     fn line_clip_text_carries_the_newline() {
-        assert_eq!(line_clip_text("a\nb\nc", 2), "b\n");
-        assert_eq!(line_clip_text("a\nb", 2), "b");
-        assert_eq!(line_clip_text("a\nb\nc", 0), "a\n");
+        assert_eq!(line_clip_text("a\nb\nc", [2]), "b\n");
+        assert_eq!(line_clip_text("a\nb", [2]), "b");
+        assert_eq!(line_clip_text("a\nb\nc", [0]), "a\n");
+    }
+
+    #[test]
+    fn line_clip_text_takes_each_carets_line_once_and_in_order() {
+        assert_eq!(line_clip_text("ab\nc\nd", [5, 0, 1]), "ab\nd");
+    }
+
+    #[test]
+    fn changed_range_is_only_what_differs() {
+        assert_eq!(changed_range("a b c", "a x c"), (2..3, "x"));
+        assert_eq!(changed_range("aa", "aaa"), (2..2, "a"));
+        assert_eq!(changed_range("aaa", "aa"), (2..3, ""));
+        assert_eq!(changed_range("é", "è"), (0..2, "è"));
+        assert_eq!(changed_range("same", "same"), (4..4, ""));
     }
 
     #[test]
@@ -728,26 +507,8 @@ mod tests {
     }
 
     #[test]
-    fn next_occurrence_selects_the_word_first_then_advances() {
-        assert_eq!(next_occurrence("foo bar foo", 1..1), Some(8..11));
-        assert_eq!(next_occurrence("foo bar foo", 0..3), Some(8..11));
-    }
-
-    #[test]
-    fn next_occurrence_wraps_around() {
-        assert_eq!(next_occurrence("foo bar foo", 8..11), Some(0..3));
-    }
-
-    #[test]
-    fn next_occurrence_with_a_lone_match_is_a_no_op() {
-        assert_eq!(next_occurrence("foo", 0..3), None);
-        assert_eq!(next_occurrence("foo", 1..1), None);
-        assert_eq!(next_occurrence("a + b", 2..2), None);
-    }
-
-    #[test]
     fn occurrence_matching_is_case_sensitive() {
-        assert_eq!(next_occurrence("Foo foo", 0..3), None);
+        assert_eq!(previous_occurrence("Foo foo", 4..7), None);
     }
 
     #[test]

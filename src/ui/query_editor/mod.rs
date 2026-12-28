@@ -44,12 +44,6 @@ actions!(
         ToggleComment,
         CopyLine,
         CutLine,
-        DeleteLine,
-        MoveLineUp,
-        MoveLineDown,
-        DuplicateLineUp,
-        DuplicateLineDown,
-        SelectNextOccurrence,
         SelectPreviousOccurrence,
         SelectLine,
         SmartHome,
@@ -292,35 +286,27 @@ impl QueryEditor {
         self.state.read(cx).completion_menu_state().open
     }
 
-    /// `Tab`, seen before the editor indents: with Tab chosen to accept a
-    /// suggestion and the menu open, it takes the highlighted one instead.
-    fn accept_with_tab(&mut self, _: &IndentInline, window: &mut Window, cx: &mut Context<Self>) {
-        if Settings::global(cx).accept_completion != CompletionKey::Tab || !self.completion_open(cx)
-        {
-            return;
-        }
-        // The menu answers `Enter` by taking the highlighted suggestion.
-        let accept = Box::new(Enter {
-            secondary: false,
-            shift: false,
-        });
-        self.state.update(cx, |state, cx| {
-            state.route_overlay_action(accept, window, cx)
-        });
-        cx.stop_propagation();
+    /// `Tab`, seen before the editor: it would take the suggestion, so with
+    /// Enter chosen to accept, the menu closes first and Tab indents.
+    fn tab_with_menu_open(&mut self, _: &IndentInline, _: &mut Window, cx: &mut Context<Self>) {
+        self.close_menu_unless(CompletionKey::Tab, cx);
     }
 
-    /// `Enter`, seen before the menu: with Tab chosen to accept, Enter closes
-    /// the menu and goes on to start a new line.
+    /// `Enter`, the same way round: with Tab chosen to accept, it closes the
+    /// menu and goes on to start a new line.
     fn enter_with_menu_open(&mut self, action: &Enter, _: &mut Window, cx: &mut Context<Self>) {
-        if action.secondary
-            || Settings::global(cx).accept_completion != CompletionKey::Tab
-            || !self.completion_open(cx)
-        {
-            return;
+        if !action.secondary {
+            self.close_menu_unless(CompletionKey::Enter, cx);
         }
-        self.state
-            .update(cx, |state, cx| state.dismiss_lsp_overlays(cx));
+    }
+
+    /// Close an open completion menu before `pressed` reaches it, unless that
+    /// is the key chosen to accept a suggestion. The kit's menu answers both.
+    fn close_menu_unless(&mut self, pressed: CompletionKey, cx: &mut Context<Self>) {
+        if Settings::global(cx).accept_completion != pressed && self.completion_open(cx) {
+            self.state
+                .update(cx, |state, cx| state.dismiss_lsp_overlays(cx));
+        }
     }
 
     /// Run what is selected, or the statement the caret is in.
@@ -827,17 +813,11 @@ impl Render for QueryEditor {
             .on_action(cx.listener(Self::toggle_comment))
             .on_action(cx.listener(Self::copy_line))
             .on_action(cx.listener(Self::cut_line))
-            .on_action(cx.listener(Self::delete_line))
-            .on_action(cx.listener(Self::move_line_up))
-            .on_action(cx.listener(Self::move_line_down))
-            .on_action(cx.listener(Self::duplicate_line_up))
-            .on_action(cx.listener(Self::duplicate_line_down))
-            .on_action(cx.listener(Self::select_next_occurrence))
             .on_action(cx.listener(Self::select_previous_occurrence))
             .on_action(cx.listener(Self::select_line))
             .on_action(cx.listener(Self::smart_home))
             .on_action(cx.listener(Self::go_to_error))
-            .capture_action(cx.listener(Self::accept_with_tab))
+            .capture_action(cx.listener(Self::tab_with_menu_open))
             .capture_action(cx.listener(Self::enter_with_menu_open))
             .size_full()
             .border_b_1()
