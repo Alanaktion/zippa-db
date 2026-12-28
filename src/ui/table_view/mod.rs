@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::component::input::{
-    InputEvent, InputState, NumberInputEvent, StepAction, TextareaState,
+    InputEvent, InputState, NumberInputEvent, NumberStep, StepAction, TextareaState,
 };
 use gpui_kit::component::table::ColumnSort;
 use gpui_kit::component::{ResizableState, h_resizable, resizable_panel, v_flex};
@@ -188,6 +188,11 @@ pub struct TableView {
     columns_pane: Entity<ResizableState>,
     limit_input: Entity<InputState>,
     limit: usize,
+    /// Limit steps recorded but not yet applied to the box. Page Up and
+    /// Page Down arrive as ten step events in one burst (gpui-kit 1.2);
+    /// they are totalled and applied once at the end of the effect cycle,
+    /// so the magnitude step does not compound across its thresholds.
+    pending_limit_steps: i32,
     page: usize,
     /// Column and direction of the current `ORDER BY`.
     sort: Option<(String, ColumnSort)>,
@@ -328,26 +333,20 @@ impl TableView {
             .clamp(1, settings::MAX_PAGE_SIZE);
 
         let limit_input = cx.new(|cx| {
-            InputState::new(window, cx)
+            let mut input = InputState::new(window, cx)
                 .default_value(limit.to_string())
-                .step_by(|v, _, _cx| {
-                    if v < 50. {
-                        1.
-                    } else if v < 1000. {
-                        10.
-                    } else {
-                        100.
-                    }
-                })
-                .min(1.)
+                .min(1.);
+            // Stepping is caller-controlled (see `on_limit_step`): with a
+            // step on the state itself, the kit steps the box internally
+            // and emits `InputEvent::Change`, which `on_limit_event`
+            // ignores to avoid firing a query per keystroke while typing —
+            // and Page Up's ten internal steps compound the magnitude
+            // step across its thresholds (990 becomes 1900, not 1090).
+            input.set_step(None::<NumberStep>, window, cx);
+            input
         });
         cx.subscribe_in(&limit_input, window, Self::on_limit_event)
             .detach();
-        // Left unset on the state itself (see `on_limit_step`): with `min`,
-        // `max`, or `step` set there, `NumberInput`'s own +/- buttons would
-        // update the value and emit `InputEvent::Change` internally, which
-        // is what `on_limit_event` ignores to avoid firing a query per
-        // keystroke while typing.
         cx.subscribe_in(&limit_input, window, Self::on_limit_step)
             .detach();
 
@@ -365,6 +364,7 @@ impl TableView {
             columns_pane: cx.new(|_| ResizableState::default()),
             limit_input,
             limit,
+            pending_limit_steps: 0,
             page: 0,
             sort: None,
             loaded_rows: 0,
@@ -1512,30 +1512,58 @@ impl TableView {
         self.set_limit(limit, cx);
     }
 
-    /// A click on the number input's own +/- buttons: unlike typing, one
-    /// click is one committed change, so it applies straight away rather
-    /// than waiting on `Enter`.
+    /// A click on the number input's +/- buttons, an arrow key, or Page
+    /// Up/Down. Like typing, stepping only edits the box; `Enter` applies
+    /// it (see `on_limit_event`), so no step fires a query of its own. Page
+    /// Up and Page Down arrive as ten step events in one burst; the burst
+    /// is totalled and applied to the box once when the effect cycle ends,
+    /// at the magnitude the box started from, so it does not compound
+    /// across the magnitude thresholds the way ten separate steps would.
     fn on_limit_step(
         &mut self,
-        input: &Entity<InputState>,
+        _input: &Entity<InputState>,
         event: &NumberInputEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let NumberInputEvent::Step(action) = event;
-        let limit = match action {
-            StepAction::Increment => self.limit.saturating_add(1),
-            StepAction::Decrement => self.limit.saturating_sub(1),
+        let first = self.pending_limit_steps == 0;
+        self.pending_limit_steps += match action {
+            StepAction::Increment => 1,
+            StepAction::Decrement => -1,
+        };
+        if first {
+            cx.defer_in(window, |view, window, cx| {
+                view.apply_limit_steps(window, cx)
+            });
         }
-        .clamp(1, settings::MAX_PAGE_SIZE);
-        if limit == self.limit {
+    }
+
+    fn apply_limit_steps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let steps = std::mem::take(&mut self.pending_limit_steps);
+        if steps == 0 {
             return;
         }
-
-        input.update(cx, |input, cx| {
-            input.set_value(limit.to_string(), window, cx);
+        // Stepping moves from what the box shows, typed or not. An
+        // unparsable box steps up from zero and does not step down, the
+        // way the kit's own stepping treated it.
+        let shown = self.limit_input.read(cx).value().trim().parse::<i64>().ok();
+        let base = match shown {
+            Some(value) => value,
+            None if steps > 0 => 0,
+            None => return,
+        };
+        let magnitude = if base < 50 {
+            1
+        } else if base < 1000 {
+            10
+        } else {
+            100
+        };
+        let value = (base + i64::from(steps) * magnitude).max(1);
+        self.limit_input.update(cx, |input, cx| {
+            input.set_value(value.to_string(), window, cx);
         });
-        self.set_limit(limit, cx);
     }
 
     fn has_previous(&self) -> bool {

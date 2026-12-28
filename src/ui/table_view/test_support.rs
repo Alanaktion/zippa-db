@@ -18,6 +18,17 @@ impl TableView {
         self.limit
     }
 
+    /// Put the keyboard in the footer's limit box, as clicking it does.
+    pub(crate) fn focus_limit_input_for_test(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.limit_input
+            .update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    /// What the footer's limit box shows, applied or not.
+    pub(crate) fn limit_input_value_for_test(&self, cx: &gpui_kit::App) -> String {
+        self.limit_input.read(cx).value().to_string()
+    }
+
     pub(crate) fn go_for_test(&mut self, page: usize, cx: &mut Context<Self>) {
         self.go(page, cx);
     }
