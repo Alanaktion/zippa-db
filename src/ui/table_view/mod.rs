@@ -1544,23 +1544,34 @@ impl TableView {
         if steps == 0 {
             return;
         }
-        // Stepping moves from what the box shows, typed or not. An
-        // unparsable box steps up from zero and does not step down, the
-        // way the kit's own stepping treated it.
-        let shown = self.limit_input.read(cx).value().trim().parse::<i64>().ok();
+        // Stepping moves from what the box shows, typed or not. The box's
+        // number mask admits a fraction ("950.0"), so the base is read as a
+        // float: an integer parse would reject it and step from zero. An
+        // unparsable box steps up from zero and does not step down, the way
+        // the kit's own stepping treated it.
+        let shown = self
+            .limit_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.is_finite());
         let base = match shown {
             Some(value) => value,
-            None if steps > 0 => 0,
+            None if steps > 0 => 0.,
             None => return,
         };
-        let magnitude = if base < 50 {
-            1
-        } else if base < 1000 {
-            10
+        let magnitude = if base < 50. {
+            1.
+        } else if base < 1000. {
+            10.
         } else {
-            100
+            100.
         };
-        let value = (base + i64::from(steps) * magnitude).max(1);
+        // Clamped the way Enter clamps, so the box never shows a count
+        // Enter would refuse to apply as shown.
+        let value = (base + f64::from(steps) * magnitude).clamp(1., settings::MAX_PAGE_SIZE as f64);
         self.limit_input.update(cx, |input, cx| {
             input.set_value(value.to_string(), window, cx);
         });
