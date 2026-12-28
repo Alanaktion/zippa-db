@@ -238,3 +238,52 @@ fn a_new_run_returns_to_the_grid(cx: &mut TestAppContext) {
         "a new run is what the user asked to see, so the grid comes back"
     );
 }
+
+#[gpui_kit::test]
+fn enter_on_the_y_menu_does_not_toggle_a_series(cx: &mut TestAppContext) {
+    let (_database, handle) = session_with_objects(cx);
+
+    run_sql(cx, handle, "select id, id * 2 as doubled from items;");
+    handle
+        .update(cx, |session, _, cx| session.pick_chart_for_test(true, cx))
+        .unwrap();
+    handle
+        .update(cx, |session, _, cx| session.toggle_chart_y_for_test(1, cx))
+        .unwrap();
+    let y = |cx: &mut TestAppContext| {
+        handle
+            .update(cx, |session, _, cx| session.chart_for_test(cx))
+            .unwrap()
+            .map(|summary| summary.y)
+    };
+    assert_eq!(y(cx), Some(vec!["id".to_string(), "doubled".to_string()]));
+
+    // Opening the Y menu and pressing Enter toggles nothing: the checks
+    // are toggles, not a current value for the menu to open on.
+    click_in_session(cx, handle, "chart-y");
+    cx.run_until_parked();
+    press(cx, handle, "enter");
+    cx.run_until_parked();
+    assert_eq!(
+        y(cx),
+        Some(vec!["id".to_string(), "doubled".to_string()]),
+        "Enter on a freshly opened Y menu should not toggle a series off"
+    );
+
+    // Arrowing to an item and pressing Enter still toggles it. The menu
+    // may still be open from the Enter above, which toggled nothing and
+    // closed nothing; Escape first so both paths start from closed.
+    press(cx, handle, "escape");
+    cx.run_until_parked();
+    click_in_session(cx, handle, "chart-y");
+    cx.run_until_parked();
+    press(cx, handle, "down");
+    press(cx, handle, "down");
+    press(cx, handle, "enter");
+    cx.run_until_parked();
+    assert_eq!(
+        y(cx),
+        Some(vec!["id".to_string()]),
+        "Enter on the highlighted item should toggle it"
+    );
+}

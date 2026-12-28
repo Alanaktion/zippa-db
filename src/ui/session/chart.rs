@@ -17,6 +17,8 @@
 //! which is a zero because the query counted nothing.
 
 use gpui_kit::SharedString;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::Icon;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::chart::{AreaChart, BarChart, LineChart};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -969,18 +971,38 @@ impl SessionPanel {
                             for column in numeric.iter() {
                                 let column = *column;
                                 let weak = weak.clone();
-                                let checked = picked.contains(&column);
+                                let picked = picked.contains(&column);
                                 let name = columns.get(column).cloned().unwrap_or_default();
-                                menu =
-                                    menu.item(PopupMenuItem::new(name).checked(checked).on_click(
-                                        move |_, _window, cx| {
+                                // The check is an icon, not the item's checked
+                                // state: since gpui-kit 1.2 a menu opens with
+                                // its checked item highlighted, so Enter right
+                                // after opening would toggle that series off.
+                                // These checks are toggles, not a current
+                                // value, and the dropdown API has no switch
+                                // for the highlight (context menus opt out
+                                // internally). The label carries the state
+                                // for assistive technology instead.
+                                let label = if picked {
+                                    format!("{name}, charted")
+                                } else {
+                                    name.clone()
+                                };
+                                menu = menu.item(
+                                    PopupMenuItem::new(name)
+                                        .icon(if picked {
+                                            Icon::new(IconName::Check)
+                                        } else {
+                                            Icon::empty()
+                                        })
+                                        .accessibility_label(label)
+                                        .on_click(move |_, _window, cx| {
                                             if let Some(view) = weak.upgrade() {
                                                 view.update(cx, |view, cx| {
                                                     view.toggle_chart_y(column, cx)
                                                 });
                                             }
-                                        },
-                                    ));
+                                        }),
+                                );
                             }
                             menu
                         }
