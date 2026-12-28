@@ -803,3 +803,19 @@ impl Session {
         self.dock.clone()
     }
 }
+
+impl SessionPanel {
+    /// Put the keyboard in the limit box, as clicking it does, for tests.
+    #[cfg(test)]
+    pub(crate) fn focus_limit_input_for_test(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(limit) = self.limit() {
+            limit.input.update(cx, |input, cx| input.focus(window, cx));
+        }
+    }
+
+    /// The row count in force for the tab, for tests.
+    #[cfg(test)]
+    pub(crate) fn limit_rows_for_test(&self, cx: &App) -> Option<usize> {
+        self.limit().map(|limit| limit.rows(cx))
+    }
+}

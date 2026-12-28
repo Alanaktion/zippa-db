@@ -21,7 +21,7 @@ use super::SessionPanel;
 use super::tab::TabContent;
 
 pub(crate) struct QueryLimit {
-    input: Entity<InputState>,
+    pub(super) input: Entity<InputState>,
     /// The tab's own answer to whether to limit; `None` follows the settings.
     enabled: Option<bool>,
     /// The tab's own row count; `None` follows the settings.
@@ -76,7 +76,7 @@ impl QueryLimit {
         self.enabled.unwrap_or(Settings::global(cx).implicit_limit)
     }
 
-    fn rows(&self, cx: &App) -> usize {
+    pub(super) fn rows(&self, cx: &App) -> usize {
         self.rows
             .unwrap_or(Settings::global(cx).implicit_limit_rows)
             .clamp(1, settings::MAX_PAGE_SIZE)
@@ -89,7 +89,7 @@ impl QueryLimit {
 }
 
 impl SessionPanel {
-    fn limit(&self) -> Option<&QueryLimit> {
+    pub(super) fn limit(&self) -> Option<&QueryLimit> {
         match &self.content {
             TabContent::Query { limit, .. } => Some(limit),
             _ => None,
@@ -286,19 +286,5 @@ impl SessionPanel {
     pub(super) fn limit_note(&self, rows: usize) -> Option<String> {
         let applied = self.limit()?.applied?;
         (rows >= applied).then(|| format!("limited to {applied}"))
-    }
-
-    /// Put the keyboard in the limit box, as clicking it does, for tests.
-    #[cfg(test)]
-    pub(crate) fn focus_limit_input_for_test(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(limit) = self.limit() {
-            limit.input.update(cx, |input, cx| input.focus(window, cx));
-        }
-    }
-
-    /// The row count in force for the tab, for tests.
-    #[cfg(test)]
-    pub(crate) fn limit_rows_for_test(&self, cx: &App) -> Option<usize> {
-        self.limit().map(|limit| limit.rows(cx))
     }
 }
