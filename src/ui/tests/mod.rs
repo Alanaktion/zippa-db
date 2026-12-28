@@ -1273,6 +1273,18 @@ fn buffer(cx: &mut TestAppContext, handle: WindowHandle<Session>) -> String {
         .unwrap()
 }
 
+/// The buffer after pressing `keys` in one holding `sql`, the caret at
+/// `cursor`.
+fn buffer_after(cx: &mut TestAppContext, sql: &str, cursor: usize, keys: &[&str]) -> String {
+    let (_database, handle) = session_with_objects(cx);
+    prepare_editor(cx, handle, sql, cursor);
+    for key in keys {
+        press(cx, handle, key);
+        cx.run_until_parked();
+    }
+    buffer(cx, handle)
+}
+
 /// Run one statement from a fresh buffer and wait for its result.
 fn run_sql(cx: &mut TestAppContext, handle: WindowHandle<Session>, sql: &str) {
     prepare_editor(cx, handle, sql, 0);

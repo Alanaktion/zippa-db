@@ -197,22 +197,47 @@ fn touched_lines(spans: &[(usize, usize)], text: &str, selected: Range<usize>) -
 }
 
 /// The text ⌘C copies for the lines the carets are on: each line once, plus
-/// its newline, so pasting it back yields whole lines.
-pub(super) fn line_clip_text(text: &str, carets: impl IntoIterator<Item = usize>) -> String {
+/// its newline, so pasting it back yields whole lines. A line that is part of
+/// a fold (`folds` holds the first and last line of each) stands for the whole
+/// of it, as it does for the kit's `DeleteLine`, so a cut copies all it takes.
+pub(super) fn line_clip_text(
+    text: &str,
+    carets: impl IntoIterator<Item = usize>,
+    folds: &[(usize, usize)],
+) -> String {
     let spans = all_lines(text);
     let lines: std::collections::BTreeSet<usize> = carets
         .into_iter()
         .map(|caret| spans.iter().rposition(|&(s, _)| s <= caret).unwrap_or(0))
+        .flat_map(|line| extend_over_folds(line, folds))
         .collect();
     let mut out = String::new();
-    for line in lines {
-        let (s, e) = spans[line];
+    for &(s, e) in lines.into_iter().filter_map(|line| spans.get(line)) {
         out.push_str(&text[s..e]);
         if e < text.len() {
             out.push('\n');
         }
     }
     out
+}
+
+/// `line` and every line folded together with it, following folds that share
+/// a line. The last line of a fold is still shown on its own, so a caret there
+/// is not in the fold.
+fn extend_over_folds(line: usize, folds: &[(usize, usize)]) -> std::ops::RangeInclusive<usize> {
+    let (mut first, mut last) = (line, line);
+    loop {
+        let (start, end) = folds
+            .iter()
+            .filter(|&&(start, end)| start <= last && end > first)
+            .fold((first, last), |(first, last), &(start, end)| {
+                (first.min(start), last.max(end))
+            });
+        if (start, end) == (first, last) {
+            return first..=last;
+        }
+        (first, last) = (start, end);
+    }
 }
 
 /// The part of `old` that differs from `new`, and what stands there in `new`.
@@ -440,14 +465,25 @@ mod tests {
 
     #[test]
     fn line_clip_text_carries_the_newline() {
-        assert_eq!(line_clip_text("a\nb\nc", [2]), "b\n");
-        assert_eq!(line_clip_text("a\nb", [2]), "b");
-        assert_eq!(line_clip_text("a\nb\nc", [0]), "a\n");
+        assert_eq!(line_clip_text("a\nb\nc", [2], &[]), "b\n");
+        assert_eq!(line_clip_text("a\nb", [2], &[]), "b");
+        assert_eq!(line_clip_text("a\nb\nc", [0], &[]), "a\n");
     }
 
     #[test]
     fn line_clip_text_takes_each_carets_line_once_and_in_order() {
-        assert_eq!(line_clip_text("ab\nc\nd", [5, 0, 1]), "ab\nd");
+        assert_eq!(line_clip_text("ab\nc\nd", [5, 0, 1], &[]), "ab\nd");
+    }
+
+    #[test]
+    fn line_clip_text_takes_a_fold_whole() {
+        let text = "a\nb\nc\nd\ne";
+        assert_eq!(line_clip_text(text, [2], &[(1, 3)]), "b\nc\nd\n");
+        // The fold's last line is shown, and is a line of its own.
+        assert_eq!(line_clip_text(text, [6], &[(1, 3)]), "d\n");
+        assert_eq!(line_clip_text(text, [0], &[(1, 3)]), "a\n");
+        // One fold ends on the line the next starts on.
+        assert_eq!(line_clip_text(text, [0], &[(0, 2), (2, 4)]), text);
     }
 
     #[test]

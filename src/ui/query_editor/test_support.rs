@@ -1,6 +1,7 @@
 //! Reach-ins for the UI tests: setting the buffer and caret, and reading
 //! what the editor would send or offer, without driving the window.
 
+use gpui_kit::component::input::FoldRange;
 use gpui_kit::{Context, Window};
 
 use super::QueryEditor;
@@ -27,6 +28,15 @@ impl QueryEditor {
     pub(crate) fn select_for_test(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) {
         self.state
             .update(cx, |state, cx| state.set_selected_range(range, cx));
+    }
+
+    /// Fold the lines `first..=last`, the way the gutter's arrow does, without
+    /// waiting for the highlighter to find them.
+    pub(crate) fn fold_for_test(&self, first: usize, last: usize, cx: &mut Context<Self>) {
+        self.state.update(cx, |state, cx| {
+            state.apply_highlighter_fold_candidates(vec![FoldRange::new(first, last)], cx);
+            assert!(state.set_folded(first, true, cx), "the lines do not fold");
+        });
     }
 
     /// The labels the completion menu would offer with the caret where it is.

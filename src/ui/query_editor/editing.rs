@@ -102,8 +102,8 @@ impl QueryEditor {
         }
     }
 
-    /// The lines the carets are on, each once, or `None` when anything is
-    /// selected.
+    /// The lines the carets are on, each once and with what is folded into
+    /// them, or `None` when anything is selected.
     fn caret_lines(&self, cx: &Context<Self>) -> Option<String> {
         let state = self.state.read(cx);
         let selections = state.selections();
@@ -111,7 +111,13 @@ impl QueryEditor {
             return None;
         }
         let carets = selections.into_iter().map(|(range, _)| range.start);
-        Some(line_clip_text(&state.value(), carets))
+        let folds: Vec<_> = state
+            .display_map()
+            .folded_ranges()
+            .iter()
+            .map(|fold| (fold.start_line, fold.end_line))
+            .collect();
+        Some(line_clip_text(&state.value(), carets, &folds))
     }
 
     /// Select the word under the caret, or move the selection to the previous
