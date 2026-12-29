@@ -778,3 +778,35 @@ fn a_run_counts_its_time_only_while_it_runs(cx: &mut TestAppContext) {
         "nothing keeps repainting once the run is over"
     );
 }
+
+#[gpui_kit::test]
+fn page_up_steps_the_query_limit_by_ten_once(cx: &mut TestAppContext) {
+    let (_database, handle) = session_with_objects(cx);
+    prepare_editor(cx, handle, "select * from items", 0);
+
+    let rows = |cx: &mut TestAppContext| {
+        handle
+            .update(cx, |session, _, cx| session.limit_rows_for_test(cx))
+            .unwrap()
+    };
+    assert_eq!(rows(cx), Some(500));
+
+    handle
+        .update(cx, |session, window, cx| {
+            session.focus_limit_input_for_test(window, cx)
+        })
+        .unwrap();
+
+    // Page Up arrives as ten step events; the count moves by ten, once.
+    press(cx, handle, "pageup");
+    cx.run_until_parked();
+    assert_eq!(rows(cx), Some(510));
+
+    press(cx, handle, "up");
+    cx.run_until_parked();
+    assert_eq!(rows(cx), Some(511));
+
+    press(cx, handle, "pagedown");
+    cx.run_until_parked();
+    assert_eq!(rows(cx), Some(501));
+}

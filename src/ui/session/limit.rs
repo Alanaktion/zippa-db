@@ -9,7 +9,7 @@
 
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{
-    InputEvent, InputState, NumberInput, NumberInputEvent, StepAction,
+    InputEvent, InputState, NumberInput, NumberInputEvent, NumberStep, StepAction,
 };
 use gpui_kit::component::{Disableable, Sizable, h_flex};
 use gpui_kit::prelude::*;
@@ -21,7 +21,7 @@ use super::SessionPanel;
 use super::tab::TabContent;
 
 pub(crate) struct QueryLimit {
-    input: Entity<InputState>,
+    pub(super) input: Entity<InputState>,
     /// The tab's own answer to whether to limit; `None` follows the settings.
     enabled: Option<bool>,
     /// The tab's own row count; `None` follows the settings.
@@ -29,6 +29,11 @@ pub(crate) struct QueryLimit {
     /// The limit the last run was sent with, so its summary can say the
     /// rows stopped there rather than at the end of the table.
     pub(super) applied: Option<usize>,
+    /// Steps recorded but not yet applied. Page Up and Page Down arrive as
+    /// ten step events in one burst (gpui-kit 1.2); they are totalled and
+    /// applied once at the end of the effect cycle, so a burst is one
+    /// change, not ten.
+    pending_steps: i32,
 }
 
 impl QueryLimit {
@@ -37,15 +42,19 @@ impl QueryLimit {
             .implicit_limit_rows
             .clamp(1, settings::MAX_PAGE_SIZE);
         let input = cx.new(|cx| {
-            InputState::new(window, cx)
+            let mut input = InputState::new(window, cx)
                 .default_value(rows.to_string())
-                .min(1.)
+                .min(1.);
+            // Stepping is caller-controlled (see `on_limit_step`): with a
+            // step on the state itself, the kit steps the box internally
+            // from whatever half-typed text is in it and the step handler
+            // never runs, so the count in force and the box can drift
+            // apart until the next keystroke reconciles them.
+            input.set_step(None::<NumberStep>, window, cx);
+            input
         });
         cx.subscribe_in(&input, window, SessionPanel::on_limit_input)
             .detach();
-        // Stepped by hand rather than by the state's own `step`, the way a
-        // table view's limit box is, so a click moves from the count in
-        // force rather than from whatever half-typed text is in the box.
         cx.subscribe_in(&input, window, SessionPanel::on_limit_step)
             .detach();
         // A tab still following the settings shows a change to them.
@@ -59,6 +68,7 @@ impl QueryLimit {
             enabled: None,
             rows: None,
             applied: None,
+            pending_steps: 0,
         }
     }
 
@@ -66,7 +76,7 @@ impl QueryLimit {
         self.enabled.unwrap_or(Settings::global(cx).implicit_limit)
     }
 
-    fn rows(&self, cx: &App) -> usize {
+    pub(super) fn rows(&self, cx: &App) -> usize {
         self.rows
             .unwrap_or(Settings::global(cx).implicit_limit_rows)
             .clamp(1, settings::MAX_PAGE_SIZE)
@@ -79,7 +89,7 @@ impl QueryLimit {
 }
 
 impl SessionPanel {
-    fn limit(&self) -> Option<&QueryLimit> {
+    pub(super) fn limit(&self) -> Option<&QueryLimit> {
         match &self.content {
             TabContent::Query { limit, .. } => Some(limit),
             _ => None,
@@ -174,9 +184,15 @@ impl SessionPanel {
         }
     }
 
+    /// A click on the number input's +/- buttons, an arrow key, or Page
+    /// Up/Down: stepped by hand so it moves from the count in force rather
+    /// than from whatever half-typed text is in the box. Page Up and Page
+    /// Down arrive as ten step events in one burst; the burst is totalled
+    /// and applied once when the effect cycle ends, so it is one change of
+    /// ten rows, not ten changes of one.
     fn on_limit_step(
         &mut self,
-        input: &Entity<InputState>,
+        _input: &Entity<InputState>,
         event: &NumberInputEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -185,20 +201,30 @@ impl SessionPanel {
             return;
         };
         let NumberInputEvent::Step(action) = event;
-        let current = limit.rows(cx);
-        let step = if current < 50 {
-            1
-        } else if current < 1000 {
-            10
-        } else {
-            100
+        let first = limit.pending_steps == 0;
+        limit.pending_steps += match action {
+            StepAction::Increment => 1,
+            StepAction::Decrement => -1,
         };
-        let rows = match action {
-            StepAction::Increment => current.saturating_add(step),
-            StepAction::Decrement => current.saturating_sub(step),
+        if first {
+            cx.defer_in(window, |panel, window, cx| {
+                panel.apply_limit_steps(window, cx)
+            });
         }
-        .clamp(1, settings::MAX_PAGE_SIZE);
+    }
+
+    fn apply_limit_steps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(limit) = self.limit_mut() else {
+            return;
+        };
+        let steps = std::mem::take(&mut limit.pending_steps);
+        if steps == 0 {
+            return;
+        }
+        let rows = (limit.rows(cx) as i64 + i64::from(steps))
+            .clamp(1, settings::MAX_PAGE_SIZE as i64) as usize;
         limit.rows = Some(rows);
+        let input = limit.input.clone();
         input.update(cx, |input, cx| {
             input.set_value(rows.to_string(), window, cx)
         });

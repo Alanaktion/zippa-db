@@ -515,6 +515,25 @@ impl Session {
         panel.read(cx).chart_summary_for_test()
     }
 
+    /// Put the keyboard in the active tab's limit box, for tests.
+    #[cfg(test)]
+    pub(crate) fn focus_limit_input_for_test(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(panel) = self.active_panel_for_test() {
+            panel.update(cx, |panel, cx| panel.focus_limit_input_for_test(window, cx));
+        }
+    }
+
+    /// The active tab's implicit-limit row count, for tests.
+    #[cfg(test)]
+    pub(crate) fn limit_rows_for_test(&self, cx: &App) -> Option<usize> {
+        self.active_panel_for_test()
+            .and_then(|panel| panel.read(cx).limit_rows_for_test(cx))
+    }
+
     /// The active tab's dashboard widgets, for tests: one summary per
     /// widget, in order, or nothing when the active tab is not a dashboard.
     #[cfg(test)]
@@ -782,5 +801,21 @@ impl Session {
     #[cfg(test)]
     fn dock_for_test(&self) -> Entity<DockArea> {
         self.dock.clone()
+    }
+}
+
+impl SessionPanel {
+    /// Put the keyboard in the limit box, as clicking it does, for tests.
+    #[cfg(test)]
+    pub(crate) fn focus_limit_input_for_test(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(limit) = self.limit() {
+            limit.input.update(cx, |input, cx| input.focus(window, cx));
+        }
+    }
+
+    /// The row count in force for the tab, for tests.
+    #[cfg(test)]
+    pub(crate) fn limit_rows_for_test(&self, cx: &App) -> Option<usize> {
+        self.limit().map(|limit| limit.rows(cx))
     }
 }

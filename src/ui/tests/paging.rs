@@ -219,3 +219,124 @@ fn paging_keys_turn_the_page_from_the_grid(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(page(cx), 0, "the first page");
 }
+
+#[gpui_kit::test]
+fn page_up_steps_the_limit_box_without_compounding(cx: &mut TestAppContext) {
+    let (_database, handle, view) = table_view(cx);
+    cx.run_until_parked();
+
+    handle
+        .update(cx, |_, window, cx| {
+            view.update(cx, |view, cx| view.focus_limit_input_for_test(window, cx));
+        })
+        .unwrap();
+
+    // A count just under a magnitude threshold, where ten separate
+    // magnitude steps would compound: 950 stepped ten times crosses into
+    // hundreds and lands on 1500.
+    press(cx, handle, "secondary-a");
+    for digit in ["9", "5", "0"] {
+        press(cx, handle, digit);
+    }
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        assert_eq!(view.limit_input_value_for_test(cx), "950");
+        assert_eq!(view.limit_for_test(), 500, "typing alone applies nothing");
+    });
+
+    // One step is one magnitude step, in the box only: Enter applies it,
+    // the way typing does.
+    press(cx, handle, "up");
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        assert_eq!(view.limit_input_value_for_test(cx), "960");
+        assert_eq!(view.limit_for_test(), 500, "stepping alone applies nothing");
+    });
+
+    press(cx, handle, "down");
+    cx.run_until_parked();
+    press(cx, handle, "pageup");
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        assert_eq!(
+            view.limit_input_value_for_test(cx),
+            "1050",
+            "ten steps at the starting magnitude, applied once"
+        );
+        assert_eq!(view.limit_for_test(), 500);
+    });
+
+    press(cx, handle, "enter");
+    cx.run_until_parked();
+    view.update(cx, |view, _cx| {
+        assert_eq!(view.limit_for_test(), 1050, "Enter applies the stepped box");
+    });
+
+    // Page Down from above a thousand is the same burst downward: ten
+    // steps at the hundreds magnitude the box started from.
+    press(cx, handle, "pagedown");
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        assert_eq!(
+            view.limit_input_value_for_test(cx),
+            "50",
+            "ten steps down at the starting magnitude, applied once"
+        );
+        assert_eq!(
+            view.limit_for_test(),
+            1050,
+            "stepping alone applies nothing"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn stepping_the_limit_box_reads_a_fraction_and_clamps(cx: &mut TestAppContext) {
+    let (_database, handle, view) = table_view(cx);
+    cx.run_until_parked();
+
+    handle
+        .update(cx, |_, window, cx| {
+            view.update(cx, |view, cx| view.focus_limit_input_for_test(window, cx));
+        })
+        .unwrap();
+
+    // The number mask admits a fraction, so the box can show one; stepping
+    // moves from the count shown, not from zero.
+    press(cx, handle, "secondary-a");
+    for key in ["9", "5", "0", ".", "0"] {
+        press(cx, handle, key);
+    }
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        assert_eq!(view.limit_input_value_for_test(cx), "950.0");
+    });
+
+    press(cx, handle, "up");
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        assert_eq!(
+            view.limit_input_value_for_test(cx),
+            "960",
+            "one magnitude step from the fraction shown"
+        );
+        assert_eq!(view.limit_for_test(), 500, "stepping alone applies nothing");
+    });
+
+    // Stepping clamps where Enter clamps, so the box never shows a count
+    // Enter would refuse to apply as shown.
+    press(cx, handle, "secondary-a");
+    for digit in ["9", "9", "9", "5", "0"] {
+        press(cx, handle, digit);
+    }
+    cx.run_until_parked();
+    press(cx, handle, "up");
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        assert_eq!(
+            view.limit_input_value_for_test(cx),
+            "100000",
+            "stepped past the maximum, clamped to it"
+        );
+    });
+}
